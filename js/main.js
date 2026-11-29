@@ -11,7 +11,7 @@ import { GoldenRatioSpell } from './spells/GoldenRatioSpell.js?v=27';
 import { InfinitySpell } from './spells/InfinitySpell.js?v=26';
 import { NonEuclideanSpell } from './spells/NonEuclideanSpell.js?v=28';
 import { ProjectionSpell } from './spells/ProjectionSpell.js?v=40';
-import { OpenProblemsSpells } from './spells/OpenProblemsSpells.js?v=8';
+import { OpenProblemsSpells } from './spells/OpenProblemsSpells.js?v=12';
 
 window.addEventListener('DOMContentLoaded', () => {
   const container = document.getElementById('canvas-container');

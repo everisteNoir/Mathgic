@@ -9,8 +9,8 @@
 
 ### Distinctive chapter effects
 - Every chapter from Non-Euclidean Geometry onward has a chapter-specific arrival signature.
-- The interactive models add chapter-specific motion: curvature wavefronts, a Riemann zero scanner and a progressively drawn complex-plane zeta trace, a pulsing P vs NP search frontier, viscosity-reactive Navier–Stokes wakes and animated vorticity tracers, moving Hodge cycles and Ricci-flow-inspired bands.
-- Motion continues to respect the global FX switch and reduced-motion preference.
+- The interactive models add chapter-specific motion: curvature wavefronts, a Riemann zero scanner and a progressively drawn complex-plane zeta trace, a pulsing P vs NP search frontier, viscosity-reactive Navier–Stokes wakes and dense, centrally symmetric moving vorticity vectors with toggleable animated circular streamlines, tracers and a Dynamic/Still motion toggle, moving Hodge cycles and Ricci-flow-inspired bands.
+- Global FX disables motion across all chapters; other animations respect reduced-motion, while Navier–Stokes offers a local Dynamic/Still override.
 
 ## Build 23 highlights
 

@@ -17,11 +17,12 @@ const rememberOpacity = (root) => eachMaterial(root, (material) => {
   material.userData.baseDepthWrite = material.depthWrite;
   material.userData.sceneOpacity = 1;
   material.userData.pageOpacity = 1;
+  material.userData.morphOpacity = 1;
 });
 const setOpacity = (root, opacity, scope = 'pageOpacity') => eachMaterial(root, (material) => {
   material.userData[scope] = opacity;
   const effective = material.userData.baseOpacity
-    * material.userData.sceneOpacity * material.userData.pageOpacity;
+    * material.userData.sceneOpacity * material.userData.pageOpacity * material.userData.morphOpacity;
   material.opacity = effective;
   material.transparent = material.userData.baseTransparent || effective < 1;
   material.depthWrite = effective < 1 ? false : material.userData.baseDepthWrite;
@@ -418,8 +419,7 @@ const pVsNp = {
 };
 
 const navierStokesViews = [
-  option('flow', 'Vortex Flow', String.raw`Particles circulate around a smooth vortex, leaving luminous wakes that become more turbulent as viscosity falls. The Navier–Stokes equations couple velocity, pressure and viscosity; this toy field does not solve the full PDE.`, String.raw`\partial_t u+(u\cdot\nabla)u=-\nabla p+\nu\Delta u`, 'The Clay problem concerns existence and smoothness for the incompressible equations in three dimensions.'),
-  option('vorticity', 'Vorticity Field', String.raw`Vorticity measures local rotation: \(\omega=\nabla\times u\). Animated tracers follow the idealized velocity arrows around one vortex center.`, String.raw`\nabla\cdot u=0,\qquad \omega=\nabla\times u`, 'The global regularity question for 3D Navier–Stokes remains open.'),
+  option('flow', 'Vortex Flow & Vectors', String.raw`Switch between flowing particles and velocity vectors. They share the same trajectories, so particles morph into tangent vectors instead of changing to a separate scene.`, String.raw`\partial_t u+(u\cdot\nabla)u=-\nabla p+\nu\Delta u,\qquad \nabla\cdot u=0`, 'This is an illustrative flow, not a numerical solution of the Navier–Stokes equations.'),
 ];
 const navierStokes = {
   id: 'navier-stokes',
@@ -431,12 +431,43 @@ const navierStokes = {
   description: 'Explore a stylized vortex flow and its velocity field; this is a visualization, not a numerical solution.',
   views: navierStokesViews,
   controls: [
-    viewControl(navierStokesViews, 'flow'),
-    addSlider('viscosity', 'Viscosity', 0.1, 1, 0.05, 0.45, (v) => `ν = ${v.toFixed(2)}`, { showWhen: (p) => p.view === 'flow' }),
-    addSlider('flowSpeed', 'Flow speed', 0.2, 1.6, 0.05, 0.8, (v) => `${v.toFixed(2)}×`, { showWhen: (p) => p.view === 'flow' })
+    addChoice('representation', 'Representation', 'particles', [
+      { value: 'particles', label: 'Flow particles' },
+      { value: 'vectors', label: 'Vector field' }
+    ]),
+    addChoice('motion', 'Motion', 'dynamic', [
+      { value: 'dynamic', label: 'Dynamic' },
+      { value: 'still', label: 'Still' }
+    ]),
+    addChoice('streamlines', 'Circular guides', 'on', [
+      { value: 'on', label: 'On' },
+      { value: 'off', label: 'Off' }
+    ], { showWhen: (p) => p.representation === 'vectors' }),
+    addSlider('viscosity', 'Viscosity', 0.1, 1, 0.05, 0.45, (v) => `ν = ${v.toFixed(2)}`),
+    addSlider('flowSpeed', 'Flow speed', 0.2, 1.6, 0.05, 0.8, (v) => `${v.toFixed(2)}×`)
   ],
   build(spell) {
+    const scene = new THREE.Group();
+    scene.rotation.x = Math.PI / 2 - 0.22;
+    scene.position.y = -0.62;
+    const ringCount = 8;
+    const arrowsPerRing = 20;
+    const fieldSamples = [];
+    for (let ringIndex = 0; ringIndex < ringCount; ringIndex++) {
+      const radius = 0.2 + ringIndex * 0.16;
+      const angularOffset = (ringIndex % 2) * Math.PI / arrowsPerRing;
+      for (let spokeIndex = 0; spokeIndex < arrowsPerRing; spokeIndex++) {
+        const angle = (spokeIndex / arrowsPerRing) * Math.PI * 2 + angularOffset;
+        fieldSamples.push({
+          radius,
+          angle,
+          phase: ringIndex * 0.7 + (spokeIndex % (arrowsPerRing / 2)) * 0.11
+        });
+      }
+    }
+
     const flow = new THREE.Group();
+    const flowDetails = new THREE.Group();
     const vortexRings = [];
     for (let i = 0; i < 3; i++) {
       const ring = new THREE.Mesh(
@@ -450,7 +481,7 @@ const navierStokes = {
         })
       );
       ring.rotation.x = (i - 1) * 0.13;
-      flow.add(ring);
+      flowDetails.add(ring);
       vortexRings.push(ring);
     }
     const vortexGlow = new THREE.Mesh(
@@ -463,20 +494,12 @@ const navierStokes = {
         blending: THREE.AdditiveBlending
       })
     );
-    flow.add(vortexGlow);
-    const vortexCore = dot(flow, [0, 0, 0.02], '#d1fae5', 0.075, 0.88);
-    const particleCount = 220;
+    flowDetails.add(vortexGlow);
+    const vortexCore = dot(flowDetails, [0, 0, 0.02], '#d1fae5', 0.075, 0.88);
+    const particleCount = fieldSamples.length;
     const trailSegments = 6;
     const positions = new Float32Array(particleCount * 3);
-    const base = [];
-    for (let i = 0; i < particleCount; i++) {
-      const r = 0.12 + Math.sqrt((i * 0.61803398875) % 1) * 1.1;
-      const angle = i * 2.3999632297;
-      base.push({ r, angle, phase: i * 0.37 });
-      positions[i * 3] = 0;
-      positions[i * 3 + 1] = 0;
-      positions[i * 3 + 2] = 0;
-    }
+    const base = fieldSamples;
     const trailVertexCount = particleCount * trailSegments * 2;
     const trailGeometry = new THREE.BufferGeometry();
     const trailPositions = new Float32Array(trailVertexCount * 3);
@@ -514,8 +537,9 @@ const navierStokes = {
       particleGeometry,
       new THREE.PointsMaterial({ color: '#67e8f9', size: 0.035, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending })
     );
-    flow.add(particles);
+    flow.add(flowDetails, trails, particles);
     spell._flowParticles = particles;
+    spell._flowVisuals = flow;
     spell._flowBase = base;
     spell._vortexRings = vortexRings;
     spell._vortexCore = vortexCore;
@@ -525,72 +549,118 @@ const navierStokes = {
 
     const vorticity = new THREE.Group();
     const vorticityArrows = [];
-    const vorticityDots = [];
-    for (let x = -1.25; x <= 1.25; x += 0.42) {
-      for (let y = -1.25; y <= 1.25; y += 0.42) {
-        const r2 = x * x + y * y + 0.18;
-        const length = Math.min(0.25, 0.14 / Math.sqrt(r2));
-        const vx = -y / Math.sqrt(r2) * length;
-        const vy = x / Math.sqrt(r2) * length;
-        const arrow = line(vorticity, [[x, y, 0], [x + vx, y + vy, 0]], '#34d399', 0.58, 2);
-        const marker = dot(vorticity, [x, y, 0], '#a7f3d0', 0.018, 0.65);
-        vorticityArrows.push({ arrow, x, y, vx, vy, phase: (x + 1.25) * 3 + (y + 1.25) * 5 });
-        vorticityDots.push({ marker, phase: x * 4 + y * 3 });
+    for (const { radius, angle, phase } of fieldSamples) {
+      const x = Math.cos(angle) * radius;
+      const y = Math.sin(angle) * radius;
+      const length = Math.min(0.24, radius * 0.55);
+      const direction = new THREE.Vector3(-Math.sin(angle), Math.cos(angle), 0);
+      const arrow = new THREE.ArrowHelper(
+        direction,
+        new THREE.Vector3(x, y, 0),
+        length,
+        '#34d399',
+        length * 0.28,
+        length * 0.2
+      );
+      arrow.line.material.transparent = true;
+      arrow.line.material.opacity = 0.72;
+      arrow.line.material.depthWrite = false;
+      arrow.cone.material.transparent = true;
+      arrow.cone.material.opacity = 0.92;
+      arrow.cone.material.depthWrite = false;
+      vorticity.add(arrow);
+      vorticityArrows.push({ arrow, radius, angle, length, direction, phase });
+    }
+    const streamlines = new THREE.Group();
+    const streamlineRings = [];
+    const streamlineArcs = [];
+    for (let ringIndex = 0; ringIndex < ringCount; ringIndex++) {
+      const radius = 0.2 + ringIndex * 0.16;
+      const angularOffset = (ringIndex % 2) * Math.PI / arrowsPerRing;
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(radius, 0.005, 5, 96),
+        new THREE.MeshBasicMaterial({
+          color: '#2dd4bf',
+          transparent: true,
+          opacity: 0.24,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending
+        })
+      );
+      ring.position.z = -0.02;
+      streamlines.add(ring);
+      streamlineRings.push({ ring, phase: ringIndex * 0.7 });
+      for (let arcIndex = 0; arcIndex < 2; arcIndex++) {
+        const angle = angularOffset + arcIndex * Math.PI;
+        const arcSegments = 12;
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute(
+          'position',
+          new THREE.BufferAttribute(new Float32Array((arcSegments + 1) * 3), 3)
+        );
+        const arc = new THREE.Line(
+          geometry,
+          new THREE.LineBasicMaterial({
+            color: '#d1fae5',
+            transparent: true,
+            opacity: 0.78,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending
+          })
+        );
+        streamlines.add(arc);
+        streamlineArcs.push({ arc, radius, angle, phase: ringIndex * 0.7 });
       }
     }
-    const tracerCount = 84;
-    const tracerPositions = new Float32Array(tracerCount * 3);
-    const tracerBase = [];
-    for (let i = 0; i < tracerCount; i++) {
-      const r = 0.16 + Math.sqrt((i * 0.7548776662466927) % 1) * 1.18;
-      const angle = i * 2.3999632297;
-      tracerBase.push({ r, angle, phase: i * 0.63 });
-    }
-    const tracerGeometry = new THREE.BufferGeometry();
-    tracerGeometry.setAttribute('position', new THREE.BufferAttribute(tracerPositions, 3));
-    const tracers = new THREE.Points(
-      tracerGeometry,
-      new THREE.PointsMaterial({
-        color: '#a7f3d0',
-        size: 0.03,
-        transparent: true,
-        opacity: 0.9,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending
-      })
-    );
-    vorticity.add(tracers);
+    vorticity.add(streamlines);
+    scene.add(flow, vorticity);
+    spell._flowVisuals = flow;
+    spell._vorticityVisuals = vorticity;
     spell._vorticityArrows = vorticityArrows;
-    spell._vorticityDots = vorticityDots;
-    spell._vorticityParticles = tracers;
-    spell._vorticityBase = tracerBase;
-    return { flow, vorticity };
+    spell._vorticityStreamlines = streamlines;
+    spell._vorticityStreamlineRings = streamlineRings;
+    spell._vorticityStreamlineArcs = streamlineArcs;
+    spell._representationBlend = spell.params.representation === 'vectors' ? 1 : 0;
+    return { flow: scene };
   },
-  update(spell, elapsed) {
+  update(spell, elapsed, delta = 0) {
     const attribute = spell._flowParticles?.geometry.attributes.position;
     if (!attribute) return;
     const speed = spell.params.flowSpeed ?? 0.8;
     const viscosity = spell.params.viscosity ?? 0.45;
     const turbulence = Math.max(0, Math.min(1, (speed / 1.6) * (1 - viscosity)));
+    const angularSpeedAtRadius = (radius) => speed * (1.05 - viscosity * 0.32) / (0.4 + radius * radius);
     const trailDuration = 0.16 + (1 - viscosity) * 0.36 + speed * 0.06;
+    const targetBlend = spell.params.representation === 'vectors' ? 1 : 0;
+    const currentBlend = spell._representationBlend ?? targetBlend;
+    if (fxState.enabled && spell.params.motion !== 'still') {
+      const step = Math.min(Math.abs(targetBlend - currentBlend), Math.max(0, delta) / 0.72);
+      spell._representationBlend = currentBlend + Math.sign(targetBlend - currentBlend) * step;
+    } else {
+      spell._representationBlend = targetBlend;
+    }
+    const blend = spell._representationBlend;
+    setOpacity(spell._flowVisuals, 1 - blend, 'morphOpacity');
+    setOpacity(spell._vorticityVisuals, blend, 'morphOpacity');
+    spell._flowParticles.material.size = 0.035 * (1 - blend * 0.24);
+
     const trailAttribute = spell._flowTrails.geometry.attributes.position;
-    spell._flowBase.forEach(({ r, angle, phase }, i) => {
-      const decay = 1 / (0.32 + r * r) * (1.15 - viscosity * 0.38);
-      const a = angle + elapsed * speed * decay;
-      const spread = r * (1 + 0.025 * Math.sin(elapsed * (0.7 + viscosity) + phase));
-      attribute.array[i * 3] = Math.cos(a) * spread;
-      attribute.array[i * 3 + 1] = Math.sin(a) * spread;
-      attribute.array[i * 3 + 2] = 0.025 * Math.sin(a * 2 + phase) * (1 - viscosity * 0.5);
+    spell._flowBase.forEach(({ radius, angle, phase }, i) => {
+      const angularSpeed = angularSpeedAtRadius(radius);
+      const a = angle + elapsed * angularSpeed;
+      attribute.array[i * 3] = Math.cos(a) * radius;
+      attribute.array[i * 3 + 1] = Math.sin(a) * radius;
+      attribute.array[i * 3 + 2] = 0;
       for (let segment = 0; segment < spell._flowTrailSegments; segment++) {
         for (let endpoint = 0; endpoint < 2; endpoint++) {
           const age = (segment + endpoint) / spell._flowTrailSegments;
-          const trailAngle = a - speed * decay * trailDuration * age;
+          const trailAngle = a - angularSpeed * trailDuration * age;
           const eddy = turbulence * 0.045 * age * Math.sin(phase + elapsed * 2.2 - age * 5);
-          const trailRadius = spread * (1 + eddy);
+          const trailRadius = radius * (1 + eddy);
           const offset = ((i * spell._flowTrailSegments + segment) * 2 + endpoint) * 3;
           trailAttribute.array[offset] = Math.cos(trailAngle) * trailRadius;
           trailAttribute.array[offset + 1] = Math.sin(trailAngle) * trailRadius;
-          trailAttribute.array[offset + 2] = 0.025 * Math.sin(trailAngle * 2 + phase) * (1 - viscosity * 0.5);
+          trailAttribute.array[offset + 2] = 0;
         }
       }
     });
@@ -609,32 +679,40 @@ const navierStokes = {
       const pulse = 1 + 0.35 * Math.sin(elapsed * (1.2 + speed));
       spell._vortexGlow.scale.setScalar(pulse * (1 + turbulence * 0.22));
     }
-    spell._vorticityArrows?.forEach(({ arrow, x, y, vx, vy, phase }) => {
-      const pulse = 0.88 + turbulence * 0.18 * (0.5 + 0.5 * Math.sin(elapsed * 2.4 + phase));
-      const positions = arrow.geometry.attributes.position;
-      positions.array[3] = x + vx * pulse;
-      positions.array[4] = y + vy * pulse;
+    if (spell._vorticityStreamlines) {
+      spell._vorticityStreamlines.visible = spell.params.streamlines !== 'off';
+    }
+    spell._vorticityStreamlineRings?.forEach(({ ring, phase }) => {
+      ring.scale.setScalar(1 + 0.012 * Math.sin(elapsed * 1.4 + phase));
+    });
+    spell._vorticityStreamlineArcs?.forEach(({ arc, radius, angle, phase }) => {
+      const positions = arc.geometry.attributes.position;
+      const currentRadius = radius * (1 + 0.012 * Math.sin(elapsed * 1.4 + phase));
+      const currentAngle = angle + elapsed * angularSpeedAtRadius(radius);
+      const arcSweep = 0.38;
+      for (let i = 0; i <= 12; i++) {
+        const arcAngle = currentAngle - arcSweep * i / 12;
+        positions.array[i * 3] = Math.cos(arcAngle) * currentRadius;
+        positions.array[i * 3 + 1] = Math.sin(arcAngle) * currentRadius;
+        positions.array[i * 3 + 2] = 0.006;
+      }
       positions.needsUpdate = true;
     });
-    spell._vorticityDots?.forEach(({ marker, phase }) => {
-      marker.scale.setScalar(1 + 0.2 * (0.5 + 0.5 * Math.sin(elapsed * 2.4 + phase)));
+    spell._vorticityArrows?.forEach(({ arrow, radius, angle, length, direction, phase }) => {
+      const currentAngle = angle + elapsed * angularSpeedAtRadius(radius);
+      const x = Math.cos(currentAngle) * radius;
+      const y = Math.sin(currentAngle) * radius;
+      const pulse = 0.88 + turbulence * 0.18 * (0.5 + 0.5 * Math.sin(elapsed * 2.4 + phase));
+      const arrowLength = length * pulse * blend;
+      arrow.position.set(x, y, 0);
+      direction.set(-Math.sin(currentAngle), Math.cos(currentAngle), 0);
+      arrow.setDirection(direction);
+      arrow.setLength(arrowLength, arrowLength * 0.28, arrowLength * 0.2);
     });
-    const tracerAttribute = spell._vorticityParticles?.geometry.attributes.position;
-    if (tracerAttribute) {
-      spell._vorticityBase.forEach(({ r, angle, phase }, i) => {
-        const decay = (1.05 - viscosity * 0.32) / (0.28 + r * r);
-        const a = angle + elapsed * speed * decay;
-        const eddy = turbulence * 0.035 * Math.sin(phase + elapsed * 2.4);
-        const radius = r * (1 + eddy);
-        tracerAttribute.array[i * 3] = Math.cos(a) * radius;
-        tracerAttribute.array[i * 3 + 1] = Math.sin(a) * radius;
-        tracerAttribute.array[i * 3 + 2] = 0.04 * Math.sin(a * 2 + phase);
-      });
-      tracerAttribute.needsUpdate = true;
-    }
   },
   readout(spell) {
-    return String.raw`OPEN • Stylized incompressible flow: \(\nu=${(spell.params.viscosity ?? 0.45).toFixed(2)}\), speed \(${(spell.params.flowSpeed ?? 0.8).toFixed(2)}\times\). Not a PDE solver.`;
+    const representation = spell.params.representation === 'vectors' ? 'Velocity vectors' : 'Flow particles';
+    return String.raw`OPEN • ${representation}: \(\nu=${(spell.params.viscosity ?? 0.45).toFixed(2)}\), speed \(${(spell.params.flowSpeed ?? 0.8).toFixed(2)}\times\). Not a PDE solver.`;
   }
 };
 
@@ -846,6 +924,7 @@ function createOpenProblemSpell(definition) {
     root: null,
     _introT: 1,
     _outroT: 1,
+    _elapsed: 0,
     _activeView: null,
     _viewTransition: null,
 
@@ -862,9 +941,12 @@ function createOpenProblemSpell(definition) {
         layer.visible = false;
         this.root.add(layer);
       });
-      this._activeView = this.params.view ?? definition.views[0].value;
+      this._activeView = this.layers[this.params.view] ? this.params.view : definition.views[0].value;
+      this.params.view = this._activeView;
       if (this.layers[this._activeView]) this.layers[this._activeView].visible = true;
       rememberOpacity(this.root);
+      this._elapsed = 0;
+      if (definition.id === 'navier-stokes') definition.update?.(this, 0, 0);
       this._introT = shouldAnimate() ? 0 : 1;
       this._outroT = 1;
       this.root.scale.setScalar(this._introT < 1 ? 0.78 : 1);
@@ -878,7 +960,8 @@ function createOpenProblemSpell(definition) {
     onParamChange(id) {
       if (id === 'view' && this.root) this._transitionView(this.params.view);
       if (id === 'zeros' && this._phasePortrait) this._phasePortrait.drawTime = 0;
-      definition.update?.(this, 0, 0);
+      const updateElapsed = definition.id === 'navier-stokes' ? this._elapsed : 0;
+      definition.update?.(this, updateElapsed, 0);
       this._updateReadout();
     },
 
@@ -925,6 +1008,7 @@ function createOpenProblemSpell(definition) {
 
     onUpdate(elapsed, delta) {
       if (!this.root) return;
+      this._elapsed = elapsed;
       if (shouldAnimate()) {
         if (this._introT < 1) this._introT = Math.min(1, this._introT + delta / 0.92);
         if (this._outroT < 1) this._outroT = Math.min(1, this._outroT + delta / 0.72);
@@ -954,7 +1038,10 @@ function createOpenProblemSpell(definition) {
         setOpacity(incoming, progress);
         if (transition.t >= 1) this._finishViewTransition();
       }
-      definition.update?.(this, shouldAnimate() ? elapsed : 0, shouldAnimate() ? delta : 0);
+      const animateDefinition = definition.id === 'navier-stokes'
+        ? fxState.enabled && this.params.motion !== 'still'
+        : shouldAnimate();
+      definition.update?.(this, animateDefinition ? elapsed : 0, animateDefinition ? delta : 0);
     },
 
     _updateReadout() {
@@ -980,6 +1067,7 @@ function createOpenProblemSpell(definition) {
       this._viewTransition = null;
       this._introT = 1;
       this._outroT = 1;
+      this._elapsed = 0;
       this.engine = null;
     }
   };
