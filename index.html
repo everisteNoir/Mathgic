@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css" />
-  <link rel="stylesheet" href="./css/style.css?v=41" />
+  <link rel="stylesheet" href="./css/style.css?v=48" />
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/contrib/auto-render.min.js"></script>
 
@@ -103,7 +103,7 @@
       </div>
     </aside>
 
-    <!-- A vertical rune rail stays outside the book dock and never crosses the 3D stage. -->
+    <!-- A searchable chapter library stays outside the book dock and collapses to a slim rail. -->
     <nav id="chapter-ribbons" class="chapter-rail" aria-label="Chapters"></nav>
 
     <!-- Open: 3D Curved Book at bottom center with only the page dock below. -->
@@ -143,50 +143,24 @@
   <!-- ===== Page store: the grimoire mounts these panels into the levitating side panes ===== -->
   <div id="page-store" class="page-store" aria-hidden="true">
 
-    <!-- Prologue: the chapter index is the entire opening spread. -->
+    <!-- Prologue: the chapter index is generated from the same catalog as the navigation rail. -->
     <div id="pg-prologue-left" class="page-face contents-page" data-real>
       <div class="chapter-mark">α</div>
-      <h3 class="page-title">Table of Contents</h3>
-      <p class="legend">Choose a chapter to open its mathematical world.</p>
-      <nav class="chapter-index" aria-label="Chapters 1 to 3">
-        <button class="toc-entry" type="button" data-chapter-link="prologue">
-          <span class="toc-index">01</span><span class="toc-symbol">\(\alpha\)</span>
-          <span class="toc-copy"><strong>Prologue</strong><small>Map of the grimoire</small></span>
-          <span class="toc-arrow" aria-hidden="true">↗</span>
-        </button>
-        <button class="toc-entry" type="button" data-chapter-link="polyhedra">
-          <span class="toc-index">02</span><span class="toc-symbol">\(\Delta\)</span>
-          <span class="toc-copy"><strong>Polyhedra</strong><small>The five Platonic solids</small></span>
-          <span class="toc-arrow" aria-hidden="true">↗</span>
-        </button>
-        <button class="toc-entry" type="button" data-chapter-link="golden-ratio">
-          <span class="toc-index">03</span><span class="toc-symbol">\(\varphi\)</span>
-          <span class="toc-copy"><strong>Golden Ratio</strong><small>Proportion, spirals and growth</small></span>
-          <span class="toc-arrow" aria-hidden="true">↗</span>
-        </button>
-      </nav>
+      <h3 class="page-title">A Living Index</h3>
+      <p class="legend">Search and browse the chapters as the grimoire grows.</p>
+      <label class="contents-index-search-wrap">
+        <span class="visually-hidden">Search the chapter index</span>
+        <span aria-hidden="true">⌕</span>
+        <input class="contents-index-search" type="search" aria-label="Search all chapters" placeholder="Search chapters…" autocomplete="off">
+        <span class="contents-index-count" aria-live="polite"></span>
+      </label>
+      <nav class="chapter-index" data-chapter-index></nav>
     </div>
     <div id="pg-prologue-right" class="page-face contents-page contents-page-continuation" data-real>
       <div class="chapter-mark">✧</div>
-      <h3 class="page-title">The Journey Continues</h3>
-      <p class="legend">Further chapters explore projection, infinity and alternative geometries.</p>
-      <nav class="chapter-index" aria-label="Chapters 4 to 6">
-        <button class="toc-entry" type="button" data-chapter-link="projection">
-          <span class="toc-index">04</span><span class="toc-symbol">\(\pi\)</span>
-          <span class="toc-copy"><strong>Projection</strong><small>Higher dimensions and shadows</small></span>
-          <span class="toc-arrow" aria-hidden="true">↗</span>
-        </button>
-        <button class="toc-entry" type="button" data-chapter-link="infinity">
-          <span class="toc-index">05</span><span class="toc-symbol">\(\aleph\)</span>
-          <span class="toc-copy"><strong>Infinity</strong><small>Cantor and the hierarchy of infinities</small></span>
-          <span class="toc-arrow" aria-hidden="true">↗</span>
-        </button>
-        <button class="toc-entry" type="button" data-chapter-link="non-euclidean">
-          <span class="toc-index">06</span><span class="toc-symbol">\(\kappa\)</span>
-          <span class="toc-copy"><strong>Non-Euclidean</strong><small>Curvature and new geometries</small></span>
-          <span class="toc-arrow" aria-hidden="true">↗</span>
-        </button>
-      </nav>
+      <h3 class="page-title">Beyond the Horizon</h3>
+      <p class="legend">Every entry opens its chapter in the same living book.</p>
+      <nav class="chapter-index" data-chapter-index></nav>
     </div>
 
     <!-- Polyhedra uses the same knowledge/controls page grammar as every non-Prologue chapter. -->
@@ -253,6 +227,6 @@
   </div>
 
   <!-- Launch ES Module Application -->
-  <script type="module" src="./js/main.js?v=49"></script>
+  <script type="module" src="./js/main.js?v=58"></script>
 </body>
 </html>

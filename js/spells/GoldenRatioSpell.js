@@ -8,6 +8,28 @@ const TILT = -0.55; // flat patterns lean toward the camera so they stay readabl
 const FLAT_LAYERS = ['spiral', 'phyllotaxis', 'pentagram', 'cut'];
 const shouldAnimateIntro = () =>
   fxState.enabled && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+const ease = (t) => t * t * (3 - 2 * t);
+const eachMaterial = (root, callback) => {
+  root.traverse((object) => {
+    const materials = Array.isArray(object.material) ? object.material : [object.material];
+    materials.filter(Boolean).forEach(callback);
+  });
+};
+const rememberOpacity = (root) => eachMaterial(root, (material) => {
+  if (material.userData.baseOpacity === undefined) material.userData.baseOpacity = material.opacity ?? 1;
+  if (material.userData.baseTransparent === undefined) material.userData.baseTransparent = material.transparent;
+  if (material.userData.baseDepthWrite === undefined) material.userData.baseDepthWrite = material.depthWrite;
+  material.userData.layerOpacity = 1;
+  material.userData.sceneOpacity = 1;
+});
+const setOpacity = (root, opacity, scope = 'layerOpacity') => eachMaterial(root, (material) => {
+  material.userData[scope] = opacity;
+  const effectiveOpacity = (material.userData.baseOpacity ?? 1)
+    * material.userData.layerOpacity * material.userData.sceneOpacity;
+  material.opacity = effectiveOpacity;
+  material.transparent = material.userData.baseTransparent || effectiveOpacity < 1;
+  material.depthWrite = effectiveOpacity < 1 ? false : material.userData.baseDepthWrite;
+});
 
 /**
  * GoldenRatioSpell.js — Mathgic 2: The Golden Ratio (φ = 1.6180339...)
@@ -135,6 +157,11 @@ export const GoldenRatioSpell = {
   _seedReveal: 1,
   _rectangleReveal: 1,
   _introT: 1,
+  _outroT: 1,
+
+  get outroDuration() {
+    return shouldAnimateIntro() ? 0.72 : 0;
+  },
 
   onActivate(engine) {
     this.engine = engine;
@@ -153,17 +180,24 @@ export const GoldenRatioSpell = {
     this._updateSeeds();
     this._buildPentagram();
     this._buildCut();
+    rememberOpacity(this.group);
     this.layers.rectangles.scale.setScalar(this.params.scale ?? 0.96);
     this._currentMode = null;
     this._applyMode(false);
     this._introT = shouldAnimateIntro() ? 0 : 1;
+    this._outroT = 1;
     if (this.params.mode === 'rectangles') {
       this._rectangleReveal = this._introT < 1 ? 0 : 1;
       this.layers.rectangles.children.forEach((plane) => plane.scale.setScalar(this._introT < 1 ? 0.001 : 1));
     }
     this.group.scale.setScalar(this._introT < 1 ? 0.84 : 1);
     this.group.rotation.y = this._introT < 1 ? -0.09 : 0;
+    setOpacity(this.group, this._introT < 1 ? 0.02 : 1, 'sceneOpacity');
     this.engine.spellLayer.add(this.group);
+  },
+
+  onOutro() {
+    this._outroT = 0;
   },
 
   onParamChange(id) {
@@ -210,10 +244,17 @@ export const GoldenRatioSpell = {
     if (this._introT < 1) {
       if (!shouldAnimateIntro()) this._introT = 1;
       else this._introT = Math.min(1, this._introT + delta / 0.9);
-      const eased = this._introT * this._introT * (3 - 2 * this._introT);
-      this.group.scale.setScalar(0.84 + eased * 0.16);
-      this.group.rotation.y = (1 - eased) * -0.09;
     }
+    if (this._outroT < 1) {
+      if (!shouldAnimateIntro()) this._outroT = 1;
+      else this._outroT = Math.min(1, this._outroT + delta / 0.72);
+    }
+    const intro = ease(this._introT);
+    const outro = this._outroT < 1 ? ease(this._outroT) : 0;
+    this.group.scale.setScalar((0.84 + intro * 0.16) * (1 - outro * 0.16));
+    this.group.rotation.y = (1 - intro) * -0.09 + outro * 0.09;
+    this.group.position.y = -outro * 0.12;
+    setOpacity(this.group, (0.02 + intro * 0.98) * (1 - outro), 'sceneOpacity');
 
     // Each Golden Ratio model materializes in its own visual language. The mode
     // swap is a short staged entrance, not an abrupt visible=true replacement.
@@ -225,15 +266,19 @@ export const GoldenRatioSpell = {
       const incoming = this.layers[tr.to];
       outgoing.scale.setScalar(Math.max(0.001, 1 - e * 0.92));
       outgoing.rotation.z += delta * 0.5;
+      setOpacity(outgoing, 1 - e);
       incoming.scale.setScalar(0.06 + e * 0.94);
       incoming.rotation.z = (1 - e) * 0.12;
+      setOpacity(incoming, e);
       if (tr.t >= 1) {
         outgoing.visible = false;
         outgoing.scale.setScalar(1);
         outgoing.rotation.z = 0;
+        setOpacity(outgoing, 1);
         incoming.visible = true;
         incoming.scale.setScalar(1);
         incoming.rotation.z = 0;
+        setOpacity(incoming, 1);
         this._modeTransition = null;
       }
     }
@@ -293,6 +338,7 @@ export const GoldenRatioSpell = {
       this.group = null;
       this.layers = null;
       this._introT = 1;
+      this._outroT = 1;
     }
   },
 
@@ -304,6 +350,7 @@ export const GoldenRatioSpell = {
       Object.entries(this.layers).forEach(([key, layer]) => {
         layer.visible = key === previous || key === mode;
         if (key === mode) layer.scale.setScalar(0.06);
+        setOpacity(layer, key === mode ? 0 : 1);
       });
       this._modeTransition = { from: previous, to: mode, t: 0 };
       if (mode === 'rectangles') {
@@ -325,6 +372,7 @@ export const GoldenRatioSpell = {
         layer.visible = key === mode;
         layer.scale.setScalar(1);
         layer.rotation.z = 0;
+        setOpacity(layer, 1);
       });
       this._modeTransition = null;
       this._rectangleReveal = 1;

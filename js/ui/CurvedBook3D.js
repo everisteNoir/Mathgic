@@ -5,12 +5,13 @@ import * as THREE from 'three';
  * It shares the Engine camera, renderer and depth buffer; only the page-turn deforms geometry.
  */
 export class CurvedBook3D {
-  constructor(engine, container, { onPrev, onNext, onChapterSelect } = {}) {
+  constructor(engine, container, { onPrev, onNext, onChapterSelect, chapters = [] } = {}) {
     this.engine = engine;
     this.container = container;
     this.onPrev = onPrev;
     this.onNext = onNext;
     this.onChapterSelect = onChapterSelect;
+    this.chapterCatalog = chapters;
     this.scene = engine.scene;
     this.camera = engine.camera;
     this.renderer = engine.renderer;
@@ -448,18 +449,20 @@ export class CurvedBook3D {
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.anisotropy = 4;
 
-    const entries = isLeftPage
-      ? [
-          { id: 'prologue', number: '01', symbol: 'α', title: 'PROLOGUE', subtitle: 'The map of this grimoire' },
-          { id: 'polyhedra', number: '02', symbol: 'Δ', title: 'POLYHEDRA', subtitle: 'The five Platonic solids' },
-          { id: 'golden-ratio', number: '03', symbol: 'φ', title: 'GOLDEN RATIO', subtitle: 'Proportion, spirals and growth' }
-        ]
-      : [
-          { id: 'projection', number: '04', symbol: 'π', title: 'PROJECTION', subtitle: 'Dimensions, sections and shadows' },
-          { id: 'infinity', number: '05', symbol: 'ℵ', title: 'INFINITY', subtitle: 'Cantor and the hierarchy of infinities' },
-          { id: 'non-euclidean', number: '06', symbol: 'κ', title: 'NON-EUCLIDEAN', subtitle: 'Curvature and alternative spaces' }
-        ];
-
+    const split = Math.ceil(this.chapterCatalog.length / 2);
+    const entries = (isLeftPage ? this.chapterCatalog.slice(0, split) : this.chapterCatalog.slice(split))
+      .map((chapter, i) => ({
+        id: chapter.id,
+        number: String((isLeftPage ? 0 : split) + i + 1).padStart(2, '0'),
+        symbol: chapter.symbol || '✦',
+        title: chapter.title.toLocaleUpperCase(),
+        subtitle: chapter.summary || ''
+      }));
+    const rowStep = Math.min(isLeftPage ? 112 : 132, 690 / Math.max(1, entries.length));
+    const rowTops = entries.map((_, i) => 382 + i * rowStep);
+    const compact = entries.length > 7;
+    const symbolSize = entries.length > 10 ? 25 : compact ? 36 : 52;
+    const titleSize = Math.max(16, 34 - Math.max(0, entries.length - 6) * 2);
     const zones = [];
     let redrawCount = 0;
     const render = (hoverId = null, activeId = null) => {
@@ -499,55 +502,56 @@ export class CurvedBook3D {
       ctx.fillStyle = '#f0dfbd';
       ctx.font = '600 48px Georgia, serif';
       ctx.letterSpacing = '3px';
-      ctx.fillText(isLeftPage ? 'TABLE OF CONTENTS' : 'THE JOURNEY CONTINUES', W / 2, 238);
+      ctx.fillText(isLeftPage ? 'TABLE OF CONTENTS' : 'CONTINUED INDEX', W / 2, 238);
       ctx.strokeStyle = 'rgba(217,185,121,.58)';
       ctx.lineWidth = 2;
       ctx.beginPath(); ctx.moveTo(180, 282); ctx.lineTo(W - 180, 282); ctx.stroke();
       ctx.fillStyle = 'rgba(226,211,181,.62)';
       ctx.font = 'italic 25px Georgia, serif';
       ctx.letterSpacing = '1px';
-      ctx.fillText(isLeftPage ? 'Select a chapter to begin your exploration.' : 'Choose the next world to unfold.', W / 2, 330);
+      ctx.fillText('Select a chapter to begin your exploration.', W / 2, 330);
 
       zones.length = 0;
-      const rowTops = [410, 640, 870];
       entries.forEach((entry, i) => {
         const y = rowTops[i];
         const selected = activeId === entry.id;
         const hovered = hoverId === entry.id;
         if (hovered || selected) {
-          const glow = ctx.createLinearGradient(116, y - 48, W - 116, y + 130);
+          const glow = ctx.createLinearGradient(116, y - 38, W - 116, y + 80);
           glow.addColorStop(0, hovered ? 'rgba(217,185,121,.16)' : 'rgba(217,185,121,.10)');
           glow.addColorStop(1, 'rgba(217,185,121,0)');
           ctx.fillStyle = glow;
-          ctx.fillRect(104, y - 62, W - 208, 174);
+          ctx.fillRect(104, y - 42, W - 208, 122);
         }
         ctx.textAlign = 'left';
         ctx.fillStyle = 'rgba(217,185,121,.68)';
         ctx.font = '500 25px Georgia, serif';
         ctx.fillText(entry.number, 134, y + 8);
         ctx.fillStyle = hovered || selected ? '#f8e5b6' : '#d9b979';
-        ctx.font = '52px Georgia, serif';
+        ctx.font = `${entry.symbol === 'S³' ? Math.min(40, symbolSize) : symbolSize}px Georgia, serif`;
         ctx.fillText(entry.symbol, 238, y + 18);
         ctx.fillStyle = hovered || selected ? '#fff0d0' : '#e8dcc2';
-        ctx.font = '600 34px Georgia, serif';
+        ctx.font = `600 ${titleSize}px Georgia, serif`;
         ctx.letterSpacing = '2px';
         ctx.fillText(entry.title, 326, y + 2);
-        ctx.fillStyle = 'rgba(224,214,194,.68)';
-        ctx.font = 'italic 24px Georgia, serif';
-        ctx.letterSpacing = '.2px';
-        ctx.fillText(entry.subtitle, 326, y + 48);
+        if (!compact) {
+          ctx.fillStyle = 'rgba(224,214,194,.68)';
+          ctx.font = 'italic 22px Georgia, serif';
+          ctx.letterSpacing = '.2px';
+          ctx.fillText(entry.subtitle, 326, y + 43);
+        }
         ctx.strokeStyle = hovered || selected ? 'rgba(217,185,121,.72)' : 'rgba(217,185,121,.28)';
         ctx.lineWidth = hovered ? 3 : 1.5;
-        ctx.beginPath(); ctx.moveTo(132, y + 91); ctx.lineTo(W - 132, y + 91); ctx.stroke();
-        // UV normalized zones correspond to the three printed rows. A wide x-range
+        ctx.beginPath(); ctx.moveTo(132, y + rowStep - 8); ctx.lineTo(W - 132, y + rowStep - 8); ctx.stroke();
+        // UV normalized zones correspond to the printed rows. A wide x-range
         // makes selection forgiving while still mapping directly to the page surface.
-        zones.push({ id: entry.id, minY: (y - 78) / H, maxY: (y + 112) / H, minX: 0.055, maxX: 0.945 });
+        zones.push({ id: entry.id, minY: (y - 36) / H, maxY: (y - 36 + rowStep) / H, minX: 0.055, maxX: 0.945 });
       });
 
       ctx.textAlign = 'center';
       ctx.fillStyle = 'rgba(217,185,121,.62)';
       ctx.font = 'italic 22px Georgia, serif';
-      ctx.fillText(isLeftPage ? 'Touch an inscription to open its chapter' : 'Six paths · One living grimoire', W / 2, 1130);
+      ctx.fillText(isLeftPage ? 'Touch an inscription to open its chapter' : 'Complete index · new chapters welcome', W / 2, 1130);
       ctx.fillStyle = 'rgba(217,185,121,.46)';
       ctx.font = '20px Georgia, serif';
       ctx.fillText(isLeftPage ? '—  I  —' : '—  II  —', W / 2, 1180);
@@ -558,6 +562,8 @@ export class CurvedBook3D {
     return {
       texture,
       zones,
+      rowStart: rowTops.length ? (rowTops[0] - 36) / canvas.height : 0,
+      rowStep: rowStep / canvas.height,
       render,
       get redrawCount() { return redrawCount; },
       chapterAt(pagePoint) {
@@ -576,15 +582,15 @@ export class CurvedBook3D {
   }
 
   /** Add a cheap page-surface hover highlight without repainting CanvasTexture. */
-  _installContentsHighlight(material) {
-    const rowStarts = new THREE.Vector3(332 / 1280, 562 / 1280, 792 / 1280);
-    const rowEnds = new THREE.Vector3(522 / 1280, 752 / 1280, 982 / 1280);
+  _installContentsHighlight(material, isLeftPage) {
+    const page = isLeftPage ? this.contentsLeftCanvas : this.contentsRightCanvas;
     const uniforms = {
       hoverRow: { value: -1 },
       activeRow: { value: -1 },
       enabled: { value: 0 },
-      rowStarts: { value: rowStarts },
-      rowEnds: { value: rowEnds },
+      rowStart: { value: page.rowStart },
+      rowStep: { value: page.rowStep },
+      rowCount: { value: page.zones.length },
       glowColor: { value: new THREE.Color('#e6c47d') }
     };
     material.userData.contentsHighlightUniforms = uniforms;
@@ -592,8 +598,9 @@ export class CurvedBook3D {
       shader.uniforms.uTocHoverRow = uniforms.hoverRow;
       shader.uniforms.uTocActiveRow = uniforms.activeRow;
       shader.uniforms.uTocEnabled = uniforms.enabled;
-      shader.uniforms.uTocRowStarts = uniforms.rowStarts;
-      shader.uniforms.uTocRowEnds = uniforms.rowEnds;
+      shader.uniforms.uTocRowStart = uniforms.rowStart;
+      shader.uniforms.uTocRowStep = uniforms.rowStep;
+      shader.uniforms.uTocRowCount = uniforms.rowCount;
       shader.uniforms.uTocGlowColor = uniforms.glowColor;
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <common>',
@@ -601,8 +608,9 @@ export class CurvedBook3D {
 uniform float uTocHoverRow;
 uniform float uTocActiveRow;
 uniform float uTocEnabled;
-uniform vec3 uTocRowStarts;
-uniform vec3 uTocRowEnds;
+uniform float uTocRowStart;
+uniform float uTocRowStep;
+uniform float uTocRowCount;
 uniform vec3 uTocGlowColor;`
       );
       shader.fragmentShader = shader.fragmentShader.replace(
@@ -612,16 +620,11 @@ uniform vec3 uTocGlowColor;`
 if (uTocEnabled > 0.5) {
   float tocY = 1.0 - vMapUv.y;
   float tocX = vMapUv.x;
-  float r0 = step(uTocRowStarts.x, tocY) * (1.0 - step(uTocRowEnds.x, tocY));
-  float r1 = step(uTocRowStarts.y, tocY) * (1.0 - step(uTocRowEnds.y, tocY));
-  float r2 = step(uTocRowStarts.z, tocY) * (1.0 - step(uTocRowEnds.z, tocY));
-  float h0 = 1.0 - step(0.5, abs(uTocHoverRow - 0.0));
-  float h1 = 1.0 - step(0.5, abs(uTocHoverRow - 1.0));
-  float h2 = 1.0 - step(0.5, abs(uTocHoverRow - 2.0));
-  float a0 = 1.0 - step(0.5, abs(uTocActiveRow - 0.0));
-  float a1 = 1.0 - step(0.5, abs(uTocActiveRow - 1.0));
-  float a2 = 1.0 - step(0.5, abs(uTocActiveRow - 2.0));
-  float rowGlow = max(max(r0 * (h0 * 0.82 + a0 * 0.34), r1 * (h1 * 0.82 + a1 * 0.34)), r2 * (h2 * 0.82 + a2 * 0.34));
+  float tocRow = floor((tocY - uTocRowStart) / uTocRowStep);
+  float rowInside = step(0.0, tocRow) * (1.0 - step(uTocRowCount, tocRow));
+  float hovered = 1.0 - step(0.5, abs(uTocHoverRow - tocRow));
+  float active = 1.0 - step(0.5, abs(uTocActiveRow - tocRow));
+  float rowGlow = rowInside * (hovered * 0.82 + active * 0.34);
   float xFade = smoothstep(0.055, 0.14, tocX) * (1.0 - smoothstep(0.86, 0.945, tocX));
   diffuseColor.rgb = mix(diffuseColor.rgb, uTocGlowColor, rowGlow * xFade * 0.20);
 }
@@ -629,7 +632,7 @@ if (uTocEnabled > 0.5) {
       );
       material.userData.contentsHighlightShader = shader;
     };
-    material.customProgramCacheKey = () => 'mathgic-toc-highlight-v1';
+    material.customProgramCacheKey = () => 'mathgic-toc-highlight-v3';
   }
 
   _setContentsHighlight(chapterId, pageMesh = null) {
@@ -805,8 +808,8 @@ if (uTocEnabled > 0.5) {
     // Prologue camera and from the inclined reading camera without changing their appearance.
     this.leftPageMat = new THREE.MeshStandardMaterial({ map: this.pageLeftCanvas.texture, roughness: 0.92, side: THREE.DoubleSide, transparent: true, opacity: 1, depthWrite: true });
     this.rightPageMat = new THREE.MeshStandardMaterial({ map: this.pageRightCanvas.texture, roughness: 0.92, side: THREE.DoubleSide, transparent: true, opacity: 1, depthWrite: true });
-    this._installContentsHighlight(this.leftPageMat);
-    this._installContentsHighlight(this.rightPageMat);
+    this._installContentsHighlight(this.leftPageMat, true);
+    this._installContentsHighlight(this.rightPageMat, false);
     this.leftPageGeo = this._createCurvedSheetGeometry(true);
     this.rightPageGeo = this._createCurvedSheetGeometry(false);
     this.leftPageMesh = new THREE.Mesh(this.leftPageGeo, this.leftPageMat);

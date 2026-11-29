@@ -45,6 +45,8 @@ export const NonEuclideanSpell = {
   manifoldMesh: null,
   wireMesh: null,
   geodesicTriangle: null,
+  geodesicVertices: null,
+  wavefronts: null,
   basePositions: null,
   _introT: 1,
 
@@ -93,6 +95,37 @@ export const NonEuclideanSpell = {
       opacity: 0.98
     });
     this.geodesicTriangle = new THREE.LineLoop(triGeo, triMat);
+
+    const corners = [
+      new THREE.Vector2(0, -0.95),
+      new THREE.Vector2(0.92, 0.58),
+      new THREE.Vector2(-0.92, 0.58)
+    ];
+    this.geodesicVertices = corners.map(() => {
+      const marker = new THREE.Mesh(
+        new THREE.SphereGeometry(0.045, 12, 10),
+        new THREE.MeshBasicMaterial({ color: '#fff0b0', transparent: true, opacity: 0.95, depthWrite: false })
+      );
+      this.group.add(marker);
+      return marker;
+    });
+
+    this.wavefronts = Array.from({ length: 3 }, (_, i) => {
+      const geometry = new THREE.RingGeometry(0.96, 1, 96);
+      geometry.rotateX(-Math.PI / 2);
+      const material = new THREE.MeshBasicMaterial({
+        color: i % 2 ? '#c084fc' : '#38bdf8',
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.5,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      const wavefront = new THREE.Mesh(geometry, material);
+      wavefront.scale.setScalar(0.1);
+      this.group.add(wavefront);
+      return wavefront;
+    });
 
     // Poincaré boundary horizon ring
     const horizonGeo = new THREE.RingGeometry(1.53, 1.56, 96);
@@ -198,10 +231,28 @@ export const NonEuclideanSpell = {
       }
     }
     triAttr.needsUpdate = true;
+
+    this.geodesicVertices?.forEach((marker, index) => {
+    const corner = triCorners[index];
+    marker.position.set(
+      corner.x,
+      this._evalSurface(corner.x, corner.y, K, elapsed, speed) + 0.035,
+      corner.y
+    );
+    marker.material.color.set(K < -0.05 ? '#c4b5fd' : K > 0.05 ? '#fde68a' : '#e2e8f0');
+    });
+
+    this.wavefronts?.forEach((wavefront, index) => {
+    const phase = (elapsed * speed * 0.17 + index / this.wavefronts.length) % 1;
+    wavefront.scale.setScalar(0.08 + phase * 1.48);
+    wavefront.position.y = this._evalSurface(0, 0, K, elapsed, speed) + 0.035 + index * 0.008;
+    wavefront.material.opacity = (1 - phase) * 0.52;
+    wavefront.material.color.set(K < -0.05 ? '#38bdf8' : K > 0.05 ? '#34d399' : '#cbd5e1');
+    });
   },
 
   onUpdate(elapsed, delta) {
-    this._deformManifold(elapsed);
+    this._deformManifold(shouldAnimateIntro() ? elapsed : 0);
     if (this._introT < 1 && this.group) {
       if (!shouldAnimateIntro()) this._introT = 1;
       else this._introT = Math.min(1, this._introT + delta / 1.05);
@@ -223,6 +274,8 @@ export const NonEuclideanSpell = {
       this.manifoldMesh = null;
       this.wireMesh = null;
       this.geodesicTriangle = null;
+      this.geodesicVertices = null;
+      this.wavefronts = null;
       this._introT = 1;
     }
   }

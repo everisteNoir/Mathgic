@@ -1,6 +1,24 @@
-# Mathgic 3D — Build 23: Progressive Paper Fade & Elemental Awakening
+# Mathgic 3D — Build 24: Living Chapter Index & Unique Frontier Effects
+
+## Build 24 highlights
+
+### A chapter library that can grow
+- The external chapter switcher scrolls vertically with softly faded ends, centers the first and last chapters at the scroll limits, and only renders chapter buttons currently visible in its viewport.
+- Prologue and the left navigation use the same chapter catalog, so chapter titles, symbols, summaries and links stay synchronized as chapters are added.
+- The printed 3D table of contents is generated from that catalog, with responsive row spacing and hover highlights for every listed chapter.
+
+### Distinctive chapter effects
+- Every chapter from Non-Euclidean Geometry onward has a chapter-specific arrival signature.
+- The interactive models add chapter-specific motion: curvature wavefronts, a Riemann zero scanner and a progressively drawn complex-plane zeta trace, a pulsing P vs NP search frontier, viscosity-reactive Navier–Stokes wakes and animated vorticity tracers, moving Hodge cycles and Ricci-flow-inspired bands.
+- Motion continues to respect the global FX switch and reduced-motion preference.
 
 ## Build 23 highlights
+
+### Millennium problem chapters
+- The Prologue table of contents now links to five additional studies: the Riemann Hypothesis, P vs NP, Navier–Stokes, the Hodge Conjecture and the Poincaré Conjecture.
+- Each study has its own interactive 3D model, chapter theme, controls, page changes and enter/exit animations.
+- The Riemann, P vs NP, Navier–Stokes and Hodge problems are identified as open. The Poincaré chapter is correctly marked as solved by Grigori Perelman.
+- Visual models are described as teaching illustrations rather than proofs or numerical solutions.
 
 ### Book closing and Prologue controls
 - The paper stack now follows the actual front-cover hinge progress. During closing, the printed pages and paper block remain visible until the cover has completed 75% of its travel, then fade smoothly to zero over the final hinge interval.

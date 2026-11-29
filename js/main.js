@@ -1,16 +1,17 @@
 import { EventBus } from './core/EventBus.js?v=23';
 import { AudioEngine } from './core/AudioEngine.js?v=25';
-import { Engine } from './core/Engine.js?v=37';
+import { Engine } from './core/Engine.js?v=38';
 import { SpellManager } from './spells/SpellManager.js?v=38';
-import { UIController } from './ui/UIController.js?v=44';
-import { Grimoire } from './ui/Grimoire.js?v=40';
+import { UIController } from './ui/UIController.js?v=45';
+import { Grimoire } from './ui/Grimoire.js?v=45';
 
 // Import Mathgic Spell Modules
 import { DualMorphSpell } from './spells/DualMorphSpell.js?v=24';
-import { GoldenRatioSpell } from './spells/GoldenRatioSpell.js?v=26';
+import { GoldenRatioSpell } from './spells/GoldenRatioSpell.js?v=27';
 import { InfinitySpell } from './spells/InfinitySpell.js?v=26';
-import { NonEuclideanSpell } from './spells/NonEuclideanSpell.js?v=26';
+import { NonEuclideanSpell } from './spells/NonEuclideanSpell.js?v=28';
 import { ProjectionSpell } from './spells/ProjectionSpell.js?v=40';
+import { OpenProblemsSpells } from './spells/OpenProblemsSpells.js?v=8';
 
 window.addEventListener('DOMContentLoaded', () => {
   const container = document.getElementById('canvas-container');
@@ -27,6 +28,7 @@ window.addEventListener('DOMContentLoaded', () => {
   spellManager.register(ProjectionSpell);
   spellManager.register(InfinitySpell);
   spellManager.register(NonEuclideanSpell);
+  OpenProblemsSpells.forEach((spell) => spellManager.register(spell));
 
   // 3. Initialize UI Controller & restore state from URL hash (if any)
   const ui = new UIController(engine, eventBus, audioEngine, spellManager);

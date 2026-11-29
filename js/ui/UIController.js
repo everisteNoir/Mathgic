@@ -3,7 +3,7 @@
  */
 import { fxState } from '../core/FXState.js?v=23';
 import { renderInlineMathText } from '../core/MathRenderer.js?v=26';
-import { FantasyUI } from './FantasyUI.js?v=41';
+import { FantasyUI } from './FantasyUI.js?v=42';
 
 export class UIController {
   constructor(engine, eventBus, audioEngine, spellManager) {

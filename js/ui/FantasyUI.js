@@ -126,7 +126,12 @@ export class FantasyUI {
     if (theme?.secondary) this.panel?.style.setProperty('--grimoire-secondary', theme.secondary);
     if (!this.panel) return;
     const token = ++this._chapterTransitionToken;
-    const classes = ['chapter-arrival', 'signature-prologue', 'signature-polyhedra', 'signature-golden-ratio', 'signature-projection', 'signature-infinity', 'signature-non-euclidean'];
+    const classes = [
+      'chapter-arrival', 'signature-prologue', 'signature-polyhedra', 'signature-golden-ratio',
+      'signature-projection', 'signature-infinity', 'signature-non-euclidean',
+      'signature-riemann-hypothesis', 'signature-p-vs-np', 'signature-navier-stokes',
+      'signature-hodge-conjecture', 'signature-poincare-conjecture'
+    ];
     this.panel.classList.remove(...classes);
     if (!this._shouldAnimate()) return;
     void this.panel.offsetWidth;

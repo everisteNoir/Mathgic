@@ -1,5 +1,5 @@
 import { fxState } from '../core/FXState.js?v=23';
-import { CurvedBook3D } from './CurvedBook3D.js?v=24';
+import { CurvedBook3D } from './CurvedBook3D.js?v=27';
 import { renderDisplayFormula, renderInlineMathText, renderMathInElementSafe } from '../core/MathRenderer.js?v=26';
 
 const SOLIDS = [
@@ -12,12 +12,17 @@ const SOLIDS = [
 
 // Chapters in reading order. Spell chapters take their pages from the spell's page control (an option list).
 const CHAPTERS = [
-  { id: 'prologue', letter: String.raw`\(\alpha\)`, title: 'Prologue' },
-  { id: 'polyhedra', letter: String.raw`\(\Delta\)`, title: 'Polyhedra' },
-  { id: 'golden-ratio', letter: String.raw`\(\varphi\)`, title: 'Golden Ratio', spell: 'golden-ratio', pageControl: 'mode' },
-  { id: 'projection', letter: String.raw`\(\pi\)`, title: 'Projection', spell: 'projection', pageControl: 'mode' },
-  { id: 'infinity', letter: String.raw`\(\aleph\)`, title: 'Infinity', spell: 'infinity', pageControl: 'page' },
-  { id: 'non-euclidean', letter: String.raw`\(\kappa\)`, title: 'Non-Euclidean', spell: 'non-euclidean' }
+  { id: 'prologue', letter: String.raw`\(\alpha\)`, symbol: 'α', title: 'Prologue', summary: 'A map of this living grimoire', section: 'Foundations', accent: '#fbbf24' },
+  { id: 'polyhedra', letter: String.raw`\(\Delta\)`, symbol: 'Δ', title: 'Polyhedra', summary: 'The five Platonic solids', section: 'Foundations', accent: '#f59e0b' },
+  { id: 'golden-ratio', letter: String.raw`\(\varphi\)`, symbol: 'φ', title: 'Golden Ratio', summary: 'Proportion, spirals and growth', section: 'Foundations', accent: '#fbbf24', spell: 'golden-ratio', pageControl: 'mode' },
+  { id: 'projection', letter: String.raw`\(\pi\)`, symbol: 'π', title: 'Projection', summary: 'Higher dimensions and shadows', section: 'Foundations', accent: '#38bdf8', spell: 'projection', pageControl: 'mode' },
+  { id: 'infinity', letter: String.raw`\(\aleph\)`, symbol: 'ℵ', title: 'Infinity', summary: 'Cantor and the hierarchy of infinities', section: 'Foundations', accent: '#c084fc', spell: 'infinity', pageControl: 'page' },
+  { id: 'non-euclidean', letter: String.raw`\(\kappa\)`, symbol: 'κ', title: 'Non-Euclidean', summary: 'Curvature and alternative spaces', section: 'New Geometries', accent: '#22d3ee', spell: 'non-euclidean' },
+  { id: 'riemann-hypothesis', letter: String.raw`\(\zeta\)`, symbol: 'ζ', title: 'Riemann Hypothesis', summary: 'Zeta zeros and the critical line', section: 'Millennium Problems', accent: '#a78bfa', spell: 'riemann-hypothesis', pageControl: 'view' },
+  { id: 'p-vs-np', letter: String.raw`\(\mathrm{P}\)`, symbol: 'P', title: 'P vs NP', summary: 'Fast checking or fast discovery?', section: 'Millennium Problems', accent: '#22d3ee', spell: 'p-vs-np', pageControl: 'view' },
+  { id: 'navier-stokes', letter: String.raw`\(\nabla\)`, symbol: '∇', title: 'Navier–Stokes', summary: 'Existence and smoothness of flow', section: 'Millennium Problems', accent: '#38bdf8', spell: 'navier-stokes', pageControl: 'view' },
+  { id: 'hodge-conjecture', letter: String.raw`\(\mathrm{H}\)`, symbol: 'H', title: 'Hodge Conjecture', summary: 'Algebraic cycles and cohomology', section: 'Millennium Problems', accent: '#fb7185', spell: 'hodge-conjecture', pageControl: 'view' },
+  { id: 'poincare-conjecture', letter: String.raw`\(S^3\)`, symbol: 'S³', title: 'Poincaré Conjecture', summary: 'The solved 3-sphere theorem', section: 'Millennium Problems', accent: '#fbbf24', spell: 'poincare-conjecture', pageControl: 'view' }
 ];
 
 /**
@@ -55,10 +60,12 @@ export class Grimoire {
     this.book3D = new CurvedBook3D(this.engine, this.bookStage, {
       onPrev: () => this.prev(),
       onNext: () => this.next(),
-      onChapterSelect: (chapterId) => this.goToChapter(chapterId)
+      onChapterSelect: (chapterId) => this.goToChapter(chapterId),
+      chapters: CHAPTERS
     });
 
     this._buildPages();
+    this._buildContentsIndex();
     this.book3D.setPose('sealed');
     this.engine.setBookCameraMode?.('sealed');
     this._buildDualBlock();
@@ -217,24 +224,141 @@ export class Grimoire {
   }
 
   _buildChapterRibbons() {
-    this.chapters.forEach((ch, i) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'tab chapter-tab';
-      b.dataset.chapter = ch.id;
-      // Accessible label remains available to screen readers; no visible name or native tooltip.
-      b.removeAttribute('title');
-      b.setAttribute('aria-label', ch.title);
-      b.setAttribute('aria-current', 'false');
+    const list = document.createElement('div');
+    list.className = 'chapter-rail-list';
+    this.chapterRibbonList = list;
+    this.chapterRibbonStep = 48;
+    this.chapterRibbonButtonHeight = 42;
+    this.chapterRibbonRange = null;
+    this.chapterRibbonFrame = null;
+    this.chapterRibbons.replaceChildren(list);
+    this.chapterRibbons.addEventListener('scroll', () => {
+      if (this.chapterRibbonFrame !== null) return;
+      this.chapterRibbonFrame = requestAnimationFrame(() => {
+        this.chapterRibbonFrame = null;
+        this._renderVisibleChapterRibbons();
+      });
+    }, { passive: true });
+    window.addEventListener('resize', () => this._resizeChapterRibbons());
+    this._resizeChapterRibbons();
+  }
+
+  _resizeChapterRibbons() {
+    const height = this.chapterRibbons.clientHeight;
+    if (!height) return;
+    this.chapterRibbonTop = Math.max(3, (height - this.chapterRibbonButtonHeight) / 2);
+    this.chapterRibbonList.style.height = `${height + Math.max(0, this.chapters.length - 1) * this.chapterRibbonStep}px`;
+    this.chapterRibbonRange = null;
+    this._renderVisibleChapterRibbons();
+  }
+
+  _renderVisibleChapterRibbons() {
+    const height = this.chapterRibbons.clientHeight;
+    const count = this.chapters.length;
+    if (!height || !count) return;
+
+    const scrollTop = this.chapterRibbons.scrollTop;
+    const first = Math.max(0, Math.floor(
+      (scrollTop - this.chapterRibbonTop - this.chapterRibbonButtonHeight) / this.chapterRibbonStep
+    ) + 1);
+    const last = Math.min(count - 1, Math.ceil(
+      (scrollTop + height - this.chapterRibbonTop) / this.chapterRibbonStep
+    ) - 1);
+    const range = first <= last ? `${first}:${last}` : 'empty';
+    if (range === this.chapterRibbonRange) return;
+
+    this.chapterRibbonRange = range;
+    const fragment = document.createDocumentFragment();
+    const activeId = this.index >= 0 ? this.pages[this.index].chapter.id : null;
+    for (let i = first; i <= last; i += 1) {
+      const chapter = this.chapters[i];
+      const button = document.createElement('button');
+      const active = chapter.id === activeId;
+      button.type = 'button';
+      button.className = `tab chapter-tab${active ? ' active' : ''}`;
+      button.dataset.chapter = chapter.id;
+      button.dataset.chapterIndex = String(i);
+      button.style.top = `${this.chapterRibbonTop + i * this.chapterRibbonStep}px`;
+      button.style.setProperty('--chapter-accent', chapter.accent || '#fbbf24');
+      button.setAttribute('aria-label', `Chapter ${String(i + 1).padStart(2, '0')}: ${chapter.title}`);
+      button.title = `Chapter ${String(i + 1).padStart(2, '0')}: ${chapter.title}`;
+      button.setAttribute('aria-current', active ? 'page' : 'false');
+
+      const number = document.createElement('span');
+      number.className = 'chapter-tab-number';
+      number.textContent = String(i + 1).padStart(2, '0');
       const orb = document.createElement('span');
       orb.className = 'tab-orb';
       const letter = document.createElement('span');
       letter.className = 'tab-letter';
-      renderInlineMathText(letter, ch.letter);
+      renderInlineMathText(letter, chapter.letter);
       orb.appendChild(letter);
-      b.appendChild(orb);
-      b.addEventListener('click', () => this.goToChapter(ch.id));
-      this.chapterRibbons.appendChild(b);
+      button.append(number, orb);
+      button.addEventListener('click', () => this.goToChapter(chapter.id));
+      fragment.appendChild(button);
+    }
+    this.chapterRibbonList.replaceChildren(fragment);
+  }
+
+  _buildContentsIndex() {
+    const split = Math.ceil(this.chapters.length / 2);
+    const navs = [
+      document.querySelector('#pg-prologue-left [data-chapter-index]'),
+      document.querySelector('#pg-prologue-right [data-chapter-index]')
+    ].filter(Boolean);
+    navs.forEach((nav, navIndex) => {
+      const start = navIndex === 0 ? 0 : split;
+      const end = navIndex === 0 ? split : this.chapters.length;
+      const chapters = this.chapters.slice(start, end);
+      nav.setAttribute('aria-label', `Chapters ${start + 1} to ${end}`);
+      const groups = new Map();
+      chapters.forEach((chapter, offset) => {
+        const sectionName = chapter.section || 'Other Chapters';
+        if (!groups.has(sectionName)) {
+          const section = document.createElement('section');
+          section.className = 'toc-group';
+          section.dataset.section = sectionName;
+          const heading = document.createElement('h4');
+          heading.className = 'toc-group-title';
+          heading.textContent = sectionName;
+          section.appendChild(heading);
+          nav.appendChild(section);
+          groups.set(sectionName, section);
+        }
+        const index = start + offset;
+        const button = document.createElement('button');
+        button.className = 'toc-entry';
+        button.type = 'button';
+        button.dataset.chapterLink = chapter.id;
+        button.style.setProperty('--chapter-accent', chapter.accent || '#fbbf24');
+        button.innerHTML = `
+          <span class="toc-index"></span><span class="toc-symbol"></span>
+          <span class="toc-copy"><strong></strong><small></small></span>
+          <span class="toc-arrow" aria-hidden="true">↗</span>
+        `;
+        button.querySelector('.toc-index').textContent = String(index + 1).padStart(2, '0');
+        renderInlineMathText(button.querySelector('.toc-symbol'), chapter.letter);
+        button.querySelector('.toc-copy strong').textContent = chapter.title;
+        button.querySelector('.toc-copy small').textContent = chapter.summary || '';
+        groups.get(sectionName).appendChild(button);
+      });
+    });
+
+    const search = document.querySelector('.contents-index-search');
+    const count = document.querySelector('.contents-index-count');
+    if (count) count.textContent = `${this.chapters.length} CHAPTERS`;
+    search?.addEventListener('input', () => {
+      const query = search.value.trim().toLocaleLowerCase();
+      let matches = 0;
+      this.el.querySelectorAll('.toc-entry').forEach((entry) => {
+        const visible = !query || entry.textContent.toLocaleLowerCase().includes(query);
+        entry.hidden = !visible;
+        if (visible) matches++;
+      });
+      this.el.querySelectorAll('.toc-group').forEach((group) => {
+        group.hidden = !group.querySelector('.toc-entry:not([hidden])');
+      });
+      if (count) count.textContent = query ? `${matches} MATCH${matches === 1 ? '' : 'ES'}` : `${this.chapters.length} CHAPTERS`;
     });
   }
 
@@ -272,6 +396,16 @@ export class Grimoire {
     this.pageRibbons.querySelectorAll('.tab').forEach((b, i) =>
       b.classList.toggle('active', i === page.indexInChapter)
     );
+    const chapterIndex = this.chapters.indexOf(page.chapter);
+    const activeTab = this.chapterRibbons.querySelector(`[data-chapter-index="${chapterIndex}"]`);
+    if (chapterIndex >= 0) {
+      const railBounds = this.chapterRibbons.getBoundingClientRect();
+      const tabBounds = activeTab?.getBoundingClientRect();
+      if (!tabBounds || tabBounds.top < railBounds.top + 8 || tabBounds.bottom > railBounds.bottom - 8) {
+        this.chapterRibbons.scrollTop = chapterIndex * this.chapterRibbonStep;
+        this._renderVisibleChapterRibbons();
+      }
+    }
   }
 
   /** Maps the active chapter/page to an ethereal visual aura for the 3D curved book & levitating panels. */
@@ -298,6 +432,21 @@ export class Grimoire {
     }
     if (chId === 'non-euclidean') {
       return { id: 'non-euclidean', primary: '#10b981', secondary: '#38bdf8' };
+    }
+    if (chId === 'riemann-hypothesis') {
+      return { id: 'riemann', primary: '#a78bfa', secondary: '#f0abfc' };
+    }
+    if (chId === 'p-vs-np') {
+      return { id: 'complexity', primary: '#22d3ee', secondary: '#fbbf24' };
+    }
+    if (chId === 'navier-stokes') {
+      return { id: 'fluid', primary: '#38bdf8', secondary: '#34d399' };
+    }
+    if (chId === 'hodge-conjecture') {
+      return { id: 'hodge', primary: '#fb7185', secondary: '#c084fc' };
+    }
+    if (chId === 'poincare-conjecture') {
+      return { id: 'poincare', primary: '#fbbf24', secondary: '#e879f9' };
     }
     return { id: 'astral', primary: '#fbbf24', secondary: '#38bdf8' };
   }
@@ -595,7 +744,9 @@ export class Grimoire {
       const typing = t instanceof HTMLElement && t.matches('input, textarea, select');
       if (!typing && e.key === 'ArrowRight') this.next();
       else if (!typing && e.key === 'ArrowLeft') this.prev();
-      else if (/^[1-6]$/.test(e.key) && !typing) this.goToChapter(this.chapters[Number(e.key) - 1].id);
+      else if (/^[1-9]$/.test(e.key) && !typing && Number(e.key) <= this.chapters.length) {
+        this.goToChapter(this.chapters[Number(e.key) - 1].id);
+      }
     });
 
     window.addEventListener('resize', () => {

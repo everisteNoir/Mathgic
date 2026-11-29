@@ -494,6 +494,100 @@ export class Engine {
         }
         addLine(pts, ring % 2 ? secondary : primary, .75);
       }
+      const triangle = [
+        new THREE.Vector3(-.72, -.42, .08),
+        new THREE.Vector3(.72, -.42, .08),
+        new THREE.Vector3(0, .78, .08),
+        new THREE.Vector3(-.72, -.42, .08)
+      ];
+      addLine(triangle, secondary, .95, .018);
+      addPoints(triangle.slice(0, 3), primary, .07);
+    } else if (chapterId === 'riemann-hypothesis') {
+      addLine([new THREE.Vector3(0, -1.05, 0), new THREE.Vector3(0, 1.05, 0)], secondary, .9, .02);
+      addLine([new THREE.Vector3(-.82, -1.05, 0), new THREE.Vector3(.82, -1.05, 0)], primary, .54);
+      const zeroPoints = [];
+      for (let i = 0; i < 9; i++) {
+        const y = -1 + i * .25;
+        zeroPoints.push(new THREE.Vector3(0, y, .03));
+        addLine([new THREE.Vector3(-.1, y, .02), new THREE.Vector3(.1, y, .02)], primary, .72);
+      }
+      addPoints(zeroPoints, primary, .055);
+    } else if (chapterId === 'p-vs-np') {
+      const treePoints = [];
+      const levels = 4;
+      const spread = 1.18;
+      for (let depth = 0; depth <= levels; depth++) {
+        const count = 2 ** depth;
+        const y = .92 - depth * .46;
+        for (let i = 0; i < count; i++) {
+          const x = ((i + .5) / count - .5) * spread * 2;
+          treePoints.push(new THREE.Vector3(x, y, .02));
+          if (depth > 0) {
+            const parentCount = count / 2;
+            const parentX = ((Math.floor(i / 2) + .5) / parentCount - .5) * spread * 2;
+            addLine([
+              new THREE.Vector3(parentX, y + .46, 0),
+              new THREE.Vector3(x, y, .02)
+            ], depth === levels ? secondary : primary, depth === levels ? .68 : .42);
+          }
+        }
+      }
+      addPoints(treePoints, secondary, .042);
+    } else if (chapterId === 'navier-stokes') {
+      for (let stream = 0; stream < 3; stream++) {
+        const pts = [];
+        const phase = stream * Math.PI * 2 / 3;
+        for (let i = 0; i <= 160; i++) {
+          const t = i / 160;
+          const angle = t * Math.PI * 5 + phase;
+          const radius = .14 + t * .84;
+          pts.push(new THREE.Vector3(
+            Math.cos(angle) * radius,
+            Math.sin(angle) * radius,
+            (t - .5) * .52
+          ));
+        }
+        addLine(pts, stream === 1 ? secondary : primary, .8, .014);
+      }
+    } else if (chapterId === 'hodge-conjecture') {
+      for (let ring = 0; ring < 3; ring++) {
+        const pts = [];
+        const u = ring * Math.PI / 3;
+        for (let i = 0; i <= 96; i++) {
+          const v = i / 96 * Math.PI * 2;
+          const radius = .62 + .22 * Math.cos(v);
+          pts.push(new THREE.Vector3(
+            Math.cos(u) * radius,
+            Math.sin(u) * radius,
+            .22 * Math.sin(v)
+          ));
+        }
+        addLine(pts, ring === 1 ? secondary : primary, .78);
+      }
+      const lattice = [];
+      for (let i = 0; i < 24; i++) {
+        const u = i * .71, v = i * 1.37;
+        const radius = .62 + .22 * Math.cos(v);
+        lattice.push(new THREE.Vector3(Math.cos(u) * radius, Math.sin(u) * radius, .22 * Math.sin(v)));
+      }
+      addPoints(lattice, secondary, .038);
+    } else if (chapterId === 'poincare-conjecture') {
+      for (let latitude = -3; latitude <= 3; latitude++) {
+        const y = latitude * .23;
+        const radius = Math.sqrt(Math.max(.02, .78 * .78 - y * y));
+        const pts = Array.from({ length: 65 }, (_, i) => {
+          const angle = i / 64 * Math.PI * 2;
+          return new THREE.Vector3(Math.cos(angle) * radius, y, Math.sin(angle) * radius);
+        });
+        addLine(pts, latitude === 0 ? secondary : primary, latitude === 0 ? .9 : .48);
+      }
+      const contractingLoop = [];
+      for (let i = 0; i <= 96; i++) {
+        const angle = i / 96 * Math.PI * 2;
+        const radius = .78 - i / 96 * .45;
+        contractingLoop.push(new THREE.Vector3(Math.cos(angle) * radius, .72, Math.sin(angle) * radius));
+      }
+      addLine(contractingLoop, secondary, .95, .016);
     } else if (chapterId === 'polyhedra') {
       const geo = new THREE.IcosahedronGeometry(.95, 0);
       const edges = new THREE.EdgesGeometry(geo);
