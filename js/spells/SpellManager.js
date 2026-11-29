@@ -62,6 +62,21 @@ export class SpellManager {
     }
     if (spell.active === isActive) return;
 
+    // Portal isolation follows the logical on/off switch, not the delayed teardown:
+    // an outro must not leave the solid hidden or push a second isolation layer.
+    if (spell.isolateStage) {
+      if (isActive) {
+        for (const other of this.spells.values()) {
+          if (other.id !== spellId && other.active && other.isolateStage) {
+            this.setSpellActive(other.id, false);
+          }
+        }
+        this.engine.pushPortalIsolation();
+      } else {
+        this.engine.popPortalIsolation();
+      }
+    }
+
     // Spells with an exit animation: turn off now, but really remove only after the outro has played
     if (!isActive && spell.outroDuration && !instant) {
       spell.active = false;
@@ -76,19 +91,6 @@ export class SpellManager {
     if (isActive && spell.leaving) {
       spell.leaving = false;
       spell.onDeactivate?.(this.engine, this.eventBus);
-    }
-
-    // If activating a hyper-spatial portal (e.g., Projection or Non-Euclidean Space),
-    // automatically deactivate other portals and isolate the stage so nothing collides
-    if (isActive && spell.isolateStage) {
-      for (const other of this.spells.values()) {
-        if (other.id !== spellId && other.active && other.isolateStage) {
-          this.setSpellActive(other.id, false);
-        }
-      }
-      this.engine.pushPortalIsolation();
-    } else if (!isActive && spell.isolateStage) {
-      this.engine.popPortalIsolation();
     }
 
     spell.active = isActive;

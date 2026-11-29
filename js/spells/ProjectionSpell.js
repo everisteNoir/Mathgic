@@ -107,6 +107,22 @@ const scale3Into = (color, scale, result) => {
   result[2] = color[2] * scale;
   return result;
 };
+const ease = (t) => t * t * (3 - 2 * t);
+const eachMaterial = (root, fn) => {
+  root.traverse((obj) => {
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    mats.filter(Boolean).forEach(fn);
+  });
+};
+const rememberOpacity = (root) => {
+  eachMaterial(root, (m) => {
+    if (m.userData.baseOpacity === undefined) m.userData.baseOpacity = m.opacity ?? 1;
+    m.transparent = true;
+  });
+};
+const setOpacity = (root, fade) => {
+  eachMaterial(root, (m) => { m.opacity = (m.userData.baseOpacity ?? 1) * fade; });
+};
 
 /**
  * ProjectionSpell.js — Dimensional Projection (standalone portal, polyhedra hidden)
@@ -192,6 +208,15 @@ export const ProjectionSpell = {
   layers: null,
   _t: 0,
   _introT: 1,
+  _outroT: 1,
+  _groupFade: 1,
+  _layerFade: null,
+  _currentMode: null,
+  _modeTransition: null,
+
+  get outroDuration() {
+    return shouldAnimateIntro() ? 0.72 : 0;
+  },
 
   // ======================================================================================
   onActivate(engine) {
@@ -199,17 +224,24 @@ export const ProjectionSpell = {
     this.group = new THREE.Group();
     this._viewportWidth = window.innerWidth;
     this._introT = shouldAnimateIntro() ? 0 : 1;
-    this.group.scale.setScalar(this._stageScaleForWidth(this._viewportWidth) * (this._introT < 1 ? 0.84 : 1));
-    this.group.position.y = this._introT < 1 ? -0.08 : 0.08;
-    this.group.rotation.y = this._introT < 1 ? -0.1 : 0;
+    this._outroT = 1;
+    this._currentMode = null;
+    this._modeTransition = null;
+    this._layerFade = { shadows: 1, quotient: 1, ladder: 1 };
     this.layers = { shadows: new THREE.Group(), quotient: new THREE.Group(), ladder: new THREE.Group() };
     Object.values(this.layers).forEach((l) => this.group.add(l));
     this.layers.ladder.rotation.x = -0.45;
     this._buildShadows();
     this._buildQuotient();
     this._buildLadder();
-    this._applyMode();
+    Object.values(this.layers).forEach(rememberOpacity);
+    this._applyMode(false);
+    this._applyAnimation(0);
     this.engine.spellLayer.add(this.group);
+  },
+
+  onOutro() {
+    this._outroT = 0;
   },
 
   onDeactivate() {
@@ -222,10 +254,16 @@ export const ProjectionSpell = {
     this.group = null;
     this.layers = null;
     this._introT = 1;
+    this._outroT = 1;
+    this._currentMode = null;
+    this._modeTransition = null;
+    this._groupFade = 1;
+    this._layerFade = null;
   },
 
   onParamChange(id) {
-    if (id === 'mode') this._applyMode();
+    if (this.leaving) return;
+    if (id === 'mode') this._applyMode(true);
     else if (id === 'dim') this._buildCube();
     else if (['space', 'model', 'view', 'parallels', 'applyH'].includes(id)) this._rebuildQuotientFrames();
     this._dirty = true;
@@ -234,18 +272,14 @@ export const ProjectionSpell = {
 
   onUpdate(elapsed, delta) {
     if (!this.layers) return;
-    if (window.innerWidth !== this._viewportWidth) {
-      this._viewportWidth = window.innerWidth;
-      this.group.scale.setScalar(this._stageScaleForWidth(this._viewportWidth));
-    }
+    if (window.innerWidth !== this._viewportWidth) this._viewportWidth = window.innerWidth;
     if (this._introT < 1) {
       if (!shouldAnimateIntro()) this._introT = 1;
       else this._introT = Math.min(1, this._introT + delta / 0.95);
-      const eased = this._introT * this._introT * (3 - 2 * this._introT);
-      this.group.scale.setScalar(this._stageScaleForWidth(this._viewportWidth) * (0.84 + eased * 0.16));
-      this.group.position.y = -0.08 + eased * 0.16;
-      this.group.rotation.y = (1 - eased) * -0.1;
     }
+    if (!shouldAnimateIntro() && this._modeTransition) this._applyMode(false);
+    if (this._outroT < 1) this._outroT = Math.min(1, this._outroT + delta / 0.72);
+    this._applyAnimation(delta);
     const mode = this.params.mode;
     if (mode === 'shadows') this._updateShadows(delta);
     else if (mode === 'quotient') {
@@ -262,8 +296,105 @@ export const ProjectionSpell = {
     return 0.7;
   },
 
-  _applyMode() {
-    Object.entries(this.layers).forEach(([k, l]) => (l.visible = k === this.params.mode));
+  _layerBaseScale(key) {
+    return key === 'quotient' ? 0.78 : 1;
+  },
+
+  /** One place drives the stage fade, the intro/exit pose and the mode cross-fade. */
+  _applyAnimation(delta) {
+    const baseScale = this._stageScaleForWidth(this._viewportWidth);
+    let scale = baseScale;
+    let y = 0.08;
+    let ry = 0;
+    let fade = 1;
+    if (this._introT < 1) {
+      const e = ease(this._introT);
+      scale *= 0.84 + e * 0.16;
+      y = -0.08 + e * 0.16;
+      ry = (1 - e) * -0.1;
+      fade *= 0.12 + e * 0.88;
+    }
+    if (this._outroT < 1) {
+      const e = ease(this._outroT);
+      scale *= 1 - e * 0.16;
+      y -= e * 0.16;
+      ry += e * 0.1;
+      fade *= 1 - e;
+    }
+    this.group.scale.setScalar(scale);
+    this.group.position.y = y;
+    this.group.rotation.y = ry;
+    this._groupFade = fade;
+
+    const tr = this._modeTransition;
+    if (tr) {
+      tr.t = Math.min(1, tr.t + delta / 0.9);
+      const e = ease(tr.t);
+      const from = this.layers[tr.from];
+      const to = this.layers[tr.to];
+      from.visible = true;
+      to.visible = true;
+      from.scale.setScalar(this._layerBaseScale(tr.from) * (1 - e * 0.22));
+      from.rotation.y = e * 0.28;
+      to.scale.setScalar(this._layerBaseScale(tr.to) * (0.78 + e * 0.22));
+      to.rotation.y = (1 - e) * -0.28;
+      this._layerFade[tr.from] = 1 - e;
+      this._layerFade[tr.to] = e;
+      if (tr.t >= 1) {
+        from.visible = false;
+        from.scale.setScalar(this._layerBaseScale(tr.from));
+        from.rotation.y = 0;
+        this._layerFade[tr.from] = 0;
+        to.visible = true;
+        to.scale.setScalar(this._layerBaseScale(tr.to));
+        to.rotation.y = 0;
+        this._layerFade[tr.to] = 1;
+        this._modeTransition = null;
+      }
+    }
+    Object.entries(this.layers).forEach(([key, layer]) => {
+      if (layer.visible) setOpacity(layer, fade * (this._layerFade[key] ?? 1));
+    });
+  },
+
+  _finishModeTransition() {
+    const tr = this._modeTransition;
+    if (!tr) return;
+    const from = this.layers[tr.from];
+    const to = this.layers[tr.to];
+    from.visible = false;
+    from.scale.setScalar(this._layerBaseScale(tr.from));
+    from.rotation.y = 0;
+    this._layerFade[tr.from] = 0;
+    to.visible = true;
+    to.scale.setScalar(this._layerBaseScale(tr.to));
+    to.rotation.y = 0;
+    this._layerFade[tr.to] = 1;
+    this._modeTransition = null;
+  },
+
+  _applyMode(animate = true) {
+    const mode = this.params.mode ?? 'shadows';
+    const previous = this._currentMode;
+    this._currentMode = mode;
+    this._finishModeTransition();
+    if (animate && previous && previous !== mode && shouldAnimateIntro()) {
+      Object.entries(this.layers).forEach(([key, layer]) => {
+        layer.visible = key === previous || key === mode;
+      });
+      this._modeTransition = { from: previous, to: mode, t: 0 };
+    } else {
+      Object.entries(this.layers).forEach(([key, layer]) => {
+        layer.visible = key === mode;
+        layer.scale.setScalar(this._layerBaseScale(key));
+        layer.rotation.y = 0;
+        this._layerFade[key] = key === mode ? 1 : 0;
+      });
+      this._modeTransition = null;
+      Object.entries(this.layers).forEach(([key, layer]) => {
+        if (layer.visible) setOpacity(layer, this._groupFade);
+      });
+    }
     this._dirty = true;
     this._updateReadout();
   },

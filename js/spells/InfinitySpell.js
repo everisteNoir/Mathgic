@@ -141,11 +141,16 @@ export const InfinitySpell = {
   visualGroup: null,
   outgoingGroup: null,
   transitionT: 1,
+  exitT: 1,
   randomSeed: 7,
   sequenceRows: [],
   hotelShifted: false,
   diagonalConstructed: false,
   diagonalMask: 0,
+
+  get outroDuration() {
+    return shouldAnimateIntro() ? 0.72 : 0;
+  },
 
   onActivate(engine) {
     this.engine = engine;
@@ -153,8 +158,13 @@ export const InfinitySpell = {
     this.root.name = 'InfinityCantorWorld';
     this.engine.spellLayer.add(this.root);
     this.hotelShifted = false;
+    this.exitT = 1;
     this._buildVisual(false);
     this._updateReadout();
+  },
+
+  onOutro() {
+    this.exitT = 0;
   },
 
   onParamChange(id) {
@@ -238,13 +248,16 @@ export const InfinitySpell = {
   },
 
   _buildVisual(initial = false) {
-    if (!this.root) return;
+    if (!this.root || this.leaving) return;
     const animate = !initial && shouldAnimateIntro();
     if (!initial && this.visualGroup) {
       if (this.outgoingGroup) {
         this.root.remove(this.outgoingGroup);
         disposeTree(this.outgoingGroup);
       }
+      // Hand off the fade at its current value: a slider drag must restart from
+      // what is on screen, not snap the previous study back to full opacity.
+      this.visualGroup.userData.fadeFrom = this.visualGroup.userData.currentFade ?? 1;
       this.outgoingGroup = this.visualGroup;
     }
 
@@ -257,8 +270,9 @@ export const InfinitySpell = {
     else this._buildAlephLadder(next);
 
     rememberOpacity(next);
-    next.scale.setScalar(animate ? 0.78 : 1);
-    if (animate) setOpacity(next, 0.02);
+    next.scale.setScalar(animate ? 0.86 : 1);
+    next.userData.currentFade = animate ? 0.02 : 1;
+    if (animate) setOpacity(next, next.userData.currentFade);
     this.root.add(next);
     this.visualGroup = next;
     this.transitionT = animate ? 0 : 1;
@@ -499,22 +513,48 @@ export const InfinitySpell = {
   },
 
   onUpdate(_elapsed, delta) {
-    if (this.transitionT < 1 && this.visualGroup) {
-      if (!shouldAnimateIntro()) this.transitionT = 1;
-      else this.transitionT = Math.min(1, this.transitionT + delta / 0.95);
-      const t = this.transitionT;
-      const eased = t * t * (3 - 2 * t);
-      this.visualGroup.scale.setScalar(shouldAnimateIntro() ? 0.78 + 0.22 * eased : 1);
-      setOpacity(this.visualGroup, shouldAnimateIntro() ? Math.max(0.02, eased) : 1);
-      if (this.outgoingGroup) {
-        this.outgoingGroup.scale.setScalar(shouldAnimateIntro() ? 1 - 0.22 * eased : 0.001);
-        setOpacity(this.outgoingGroup, shouldAnimateIntro() ? 1 - eased : 0);
-        if (t >= 1) {
-          this.root.remove(this.outgoingGroup);
-          disposeTree(this.outgoingGroup);
+    if (!this.root) return;
+    if (!shouldAnimateIntro()) {
+      this.transitionT = 1;
+      this.exitT = 1;
+    } else {
+      if (this.transitionT < 1 && this.visualGroup) this.transitionT = Math.min(1, this.transitionT + delta / 0.95);
+      if (this.exitT < 1) this.exitT = Math.min(1, this.exitT + delta / 0.72);
+    }
+    const e = this.transitionT * this.transitionT * (3 - 2 * this.transitionT);
+    const exitE = this.exitT * this.exitT * (3 - 2 * this.exitT);
+    const exitFade = this.exitT < 1 ? 1 - exitE : 1;
+    this.root.scale.setScalar(this.exitT < 1 ? 1 - exitE * 0.18 : 1);
+    this.root.position.y = this.exitT < 1 ? -exitE * 0.12 : 0;
+
+    const next = this.visualGroup;
+    if (!next) return;
+    if (this.transitionT < 1 || this.outgoingGroup) {
+      next.scale.setScalar(0.86 + e * 0.14);
+      next.position.x = (1 - e) * 0.22;
+      next.rotation.y = (1 - e) * 0.16;
+      next.userData.currentFade = (0.02 + e * 0.98) * exitFade;
+      setOpacity(next, next.userData.currentFade);
+      const out = this.outgoingGroup;
+      if (out) {
+        const from = out.userData.fadeFrom ?? 1;
+        out.scale.setScalar(1 - e * 0.14);
+        out.position.x = -e * 0.22;
+        out.rotation.y = -e * 0.16;
+        out.userData.currentFade = from * (1 - e) * exitFade;
+        setOpacity(out, out.userData.currentFade);
+        if (this.transitionT >= 1 || !shouldAnimateIntro()) {
+          this.root.remove(out);
+          disposeTree(out);
           this.outgoingGroup = null;
         }
       }
+    } else {
+      next.scale.setScalar(1);
+      next.position.x = 0;
+      next.rotation.y = 0;
+      next.userData.currentFade = exitFade;
+      setOpacity(next, exitFade);
     }
   },
 
@@ -525,6 +565,8 @@ export const InfinitySpell = {
       this.root = null;
       this.visualGroup = null;
       this.outgoingGroup = null;
+      this.transitionT = 1;
+      this.exitT = 1;
       this.engine = null;
     }
   }
