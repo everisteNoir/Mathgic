@@ -36,7 +36,7 @@ export class FantasyUI {
   }
 
   _shouldAnimate() {
-    return fxState.enabled && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    return fxState.enabled;
   }
 
   /** Re-run a CSS animation class on an element (used for text swaps and value bumps). */

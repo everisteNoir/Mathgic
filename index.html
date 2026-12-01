@@ -8,20 +8,18 @@
   <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg?v=23" />
   <link rel="icon" type="image/png" sizes="32x32" href="./assets/favicon-32.png?v=23" />
   <link rel="apple-touch-icon" sizes="180x180" href="./assets/apple-touch-icon.png?v=23" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css" />
-  <link rel="stylesheet" href="./css/style.css?v=48" />
-  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/contrib/auto-render.min.js"></script>
+  <link rel="stylesheet" href="./css/fonts.css" />
+  <link rel="stylesheet" href="./assets/vendor/katex/katex.min.css" />
+  <link rel="stylesheet" href="./css/style.css?v=49" />
+  <script defer src="./assets/vendor/katex/katex.min.js"></script>
+  <script defer src="./assets/vendor/katex/auto-render.min.js"></script>
 
   <!-- ImportMap enables zero-build ES Modules directly in browsers & Cloudflare Pages -->
   <script type="importmap">
     {
       "imports": {
-        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
-        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+        "three": "./assets/vendor/three/build/three.module.js",
+        "three/addons/": "./assets/vendor/three/examples/jsm/"
       }
     }
   </script>
@@ -227,6 +225,6 @@
   </div>
 
   <!-- Launch ES Module Application -->
-  <script type="module" src="./js/main.js?v=62"></script>
+  <script type="module" src="./js/main.js?v=65"></script>
 </body>
 </html>

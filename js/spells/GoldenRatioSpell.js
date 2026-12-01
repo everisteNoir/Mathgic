@@ -6,8 +6,7 @@ import { PHI } from '../solids/PlatonicMath.js?v=23';
 const GOLDEN_ANGLE = 137.50776405; // degrees = 360° / φ²
 const TILT = -0.55; // flat patterns lean toward the camera so they stay readable while the stage spins
 const FLAT_LAYERS = ['spiral', 'phyllotaxis', 'pentagram', 'cut'];
-const shouldAnimateIntro = () =>
-  fxState.enabled && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+const shouldAnimateIntro = () => fxState.enabled;
 const ease = (t) => t * t * (3 - 2 * t);
 const eachMaterial = (root, callback) => {
   root.traverse((object) => {

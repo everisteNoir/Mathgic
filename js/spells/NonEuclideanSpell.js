@@ -2,8 +2,7 @@ import * as THREE from 'three';
 import { fxState } from '../core/FXState.js?v=23';
 import { renderMathInElementSafe } from '../core/MathRenderer.js?v=26';
 
-const shouldAnimateIntro = () =>
-  fxState.enabled && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+const shouldAnimateIntro = () => fxState.enabled;
 
 /**
  * NonEuclideanSpell.js — Mathgic 4: Non-Euclidean Space & Gaussian Curvature Portal
@@ -46,6 +45,8 @@ export const NonEuclideanSpell = {
   wireMesh: null,
   geodesicTriangle: null,
   geodesicVertices: null,
+  geodesicTracers: null,
+  _triangleCorners: null,
   wavefronts: null,
   basePositions: null,
   _introT: 1,
@@ -101,6 +102,7 @@ export const NonEuclideanSpell = {
       new THREE.Vector2(0.92, 0.58),
       new THREE.Vector2(-0.92, 0.58)
     ];
+    this._triangleCorners = corners;
     this.geodesicVertices = corners.map(() => {
       const marker = new THREE.Mesh(
         new THREE.SphereGeometry(0.045, 12, 10),
@@ -108,6 +110,20 @@ export const NonEuclideanSpell = {
       );
       this.group.add(marker);
       return marker;
+    });
+    this.geodesicTracers = corners.map((_, index) => {
+      const tracer = new THREE.Mesh(
+        new THREE.SphereGeometry(0.032, 12, 10),
+        new THREE.MeshBasicMaterial({
+          color: ['#7dd3fc', '#c4b5fd', '#fde68a'][index],
+          transparent: true,
+          opacity: 0.92,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false
+        })
+      );
+      this.group.add(tracer);
+      return tracer;
     });
 
     this.wavefronts = Array.from({ length: 3 }, (_, i) => {
@@ -205,11 +221,7 @@ export const NonEuclideanSpell = {
     this.horizonRing.position.y = K > 0 ? -0.4 * K : 0;
 
     // Update curved geodesic triangle vertices on the manifold
-    const triCorners = [
-      new THREE.Vector2(0.0, -0.95),
-      new THREE.Vector2(0.92, 0.58),
-      new THREE.Vector2(-0.92, 0.58)
-    ];
+    const triCorners = this._triangleCorners;
     const triAttr = this.geodesicTriangle.geometry.attributes.position;
     let ptr = 0;
     const segsPerSide = 32;
@@ -233,21 +245,32 @@ export const NonEuclideanSpell = {
     triAttr.needsUpdate = true;
 
     this.geodesicVertices?.forEach((marker, index) => {
-    const corner = triCorners[index];
-    marker.position.set(
-      corner.x,
-      this._evalSurface(corner.x, corner.y, K, elapsed, speed) + 0.035,
-      corner.y
-    );
-    marker.material.color.set(K < -0.05 ? '#c4b5fd' : K > 0.05 ? '#fde68a' : '#e2e8f0');
+      const corner = triCorners[index];
+      marker.position.set(
+        corner.x,
+        this._evalSurface(corner.x, corner.y, K, elapsed, speed) + 0.035,
+        corner.y
+      );
+      marker.material.color.set(K < -0.05 ? '#c4b5fd' : K > 0.05 ? '#fde68a' : '#e2e8f0');
+    });
+
+    this.geodesicTracers?.forEach((tracer, index) => {
+      const start = triCorners[index];
+      const end = triCorners[(index + 1) % triCorners.length];
+      const t = (elapsed * speed * 0.16 + index / triCorners.length) % 1;
+      const pinch = Math.sin(t * Math.PI) * (-K * 0.28);
+      const x = THREE.MathUtils.lerp(start.x, end.x, t) * (1 - pinch);
+      const z = THREE.MathUtils.lerp(start.y, end.y, t) * (1 - pinch);
+      tracer.position.set(x, this._evalSurface(x, z, K, elapsed, speed) + 0.06, z);
+      tracer.scale.setScalar(1 + 0.2 * Math.sin(elapsed * 3 + index));
     });
 
     this.wavefronts?.forEach((wavefront, index) => {
-    const phase = (elapsed * speed * 0.17 + index / this.wavefronts.length) % 1;
-    wavefront.scale.setScalar(0.08 + phase * 1.48);
-    wavefront.position.y = this._evalSurface(0, 0, K, elapsed, speed) + 0.035 + index * 0.008;
-    wavefront.material.opacity = (1 - phase) * 0.52;
-    wavefront.material.color.set(K < -0.05 ? '#38bdf8' : K > 0.05 ? '#34d399' : '#cbd5e1');
+      const phase = (elapsed * speed * 0.17 + index / this.wavefronts.length) % 1;
+      wavefront.scale.setScalar(0.08 + phase * 1.48);
+      wavefront.position.y = this._evalSurface(0, 0, K, elapsed, speed) + 0.035 + index * 0.008;
+      wavefront.material.opacity = (1 - phase) * 0.52;
+      wavefront.material.color.set(K < -0.05 ? '#38bdf8' : K > 0.05 ? '#34d399' : '#cbd5e1');
     });
   },
 
@@ -275,6 +298,8 @@ export const NonEuclideanSpell = {
       this.wireMesh = null;
       this.geodesicTriangle = null;
       this.geodesicVertices = null;
+      this.geodesicTracers = null;
+      this._triangleCorners = null;
       this.wavefronts = null;
       this._introT = 1;
     }

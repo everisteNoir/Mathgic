@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { fxState } from '../core/FXState.js?v=23';
 import { renderMathInElementSafe } from '../core/MathRenderer.js?v=26';
 
-const shouldAnimate = () =>
-  fxState.enabled && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+const shouldAnimate = () => fxState.enabled;
+const OPACITY_SCOPES = ['sceneOpacity', 'pageOpacity', 'morphOpacity', 'guideOpacity'];
 const ease = (t) => t * t * (3 - 2 * t);
 const eachMaterial = (root, callback) => {
   root.traverse((object) => {
@@ -21,8 +21,8 @@ const rememberOpacity = (root) => eachMaterial(root, (material) => {
 });
 const setOpacity = (root, opacity, scope = 'pageOpacity') => eachMaterial(root, (material) => {
   material.userData[scope] = opacity;
-  const effective = material.userData.baseOpacity
-    * material.userData.sceneOpacity * material.userData.pageOpacity * material.userData.morphOpacity;
+  let effective = material.userData.baseOpacity;
+  for (const key of OPACITY_SCOPES) effective *= material.userData[key] ?? 1;
   material.opacity = effective;
   material.transparent = material.userData.baseTransparent || effective < 1;
   material.depthWrite = effective < 1 ? false : material.userData.baseDepthWrite;
@@ -254,15 +254,18 @@ const riemann = {
   },
   update(spell, elapsed, delta = 0) {
     const count = spell.params.zeros ?? 8;
+    const scannerY = -1.25 + ((elapsed * 0.28) % 1) * 2.5;
+    if (spell._zeroScanner) spell._zeroScanner.position.y = scannerY;
     spell._zeroMarks?.forEach((marker) => {
       marker.visible = marker.userData.zeroIndex < count;
-      marker.scale.setScalar(1 + 0.2 * (0.5 + 0.5 * Math.sin(elapsed * 2.4 - marker.userData.zeroIndex * 0.45)));
+      const proximity = Math.exp(-Math.abs(scannerY - marker.position.y) * 5);
+      marker.scale.setScalar(1 + 0.6 * proximity + 0.08 * Math.sin(elapsed * 2.4 - marker.userData.zeroIndex * 0.45));
+      marker.material.opacity = 0.48 + 0.47 * proximity;
     });
     spell._gapMarks?.forEach((marker, index) => {
       marker.visible = index < count - 1;
       marker.scale.setScalar(0.9 + 0.25 * (0.5 + 0.5 * Math.sin(elapsed * 2 + index * 0.6)));
     });
-    if (spell._zeroScanner) spell._zeroScanner.position.y = -1.25 + ((elapsed * 0.28) % 1) * 2.5;
     spell._zetaCurve?.curveZeros.forEach(({ marker, tick }) => {
       const visible = marker.userData.zeroIndex < count;
       marker.visible = visible;
@@ -378,6 +381,25 @@ const pVsNp = {
       levels.push({ depth, markers, edges });
     }
 
+    const traceGeometry = new THREE.BufferGeometry();
+    traceGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(8 * 3), 3));
+    traceGeometry.attributes.position.setUsage(THREE.DynamicDrawUsage);
+    const searchTrace = new THREE.Line(
+      traceGeometry,
+      new THREE.LineBasicMaterial({
+        color: '#fde68a',
+        transparent: true,
+        opacity: 0.96,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending
+      })
+    );
+    searchTrace.geometry.setDrawRange(0, 0);
+    search.add(searchTrace);
+    const searchHead = dot(search, [0, 1.18, 0.08], '#fff0b0', 0.055);
+    const searchPathNodes = Array.from({ length: 8 }, () => new THREE.Vector3());
+    const searchPathHead = new THREE.Vector3();
+
     const verifier = new THREE.Group();
     const variableNodes = [];
     const verifierCore = dot(verifier, [0.72, 0, 0], '#a5f3fc', 0.24, 0.75);
@@ -392,11 +414,46 @@ const pVsNp = {
       variableNodes.push(marker);
     }
     spell._searchLevels = levels;
+    spell._searchTrace = searchTrace;
+    spell._searchHead = searchHead;
+    spell._searchPathNodes = searchPathNodes;
+    spell._searchPathHead = searchPathHead;
     spell._certificateNodes = variableNodes;
+    spell._verifierCore = verifierCore;
     return { search, verifier };
   },
   update(spell, elapsed) {
     const depth = spell.params.variables ?? 5;
+    const candidateCount = 2 ** depth;
+    const candidateProgress = (elapsed * 0.42) % candidateCount;
+    const candidate = Math.floor(candidateProgress);
+    const pathProgress = candidateProgress - candidate;
+    const depthProgress = pathProgress * depth;
+    const currentSegment = Math.min(depth - 1, Math.floor(depthProgress));
+    const edgeProgress = depthProgress - currentSegment;
+    const pathNodes = spell._searchPathNodes;
+    const tracePositions = spell._searchTrace?.geometry.attributes.position;
+    if (pathNodes && tracePositions) {
+      for (let level = 0; level <= depth; level++) {
+        const prefix = candidate >> (depth - level);
+        pathNodes[level].set(
+          ((prefix + 0.5) / (2 ** level) - 0.5) * 3.25,
+          1.18 - level * 0.35,
+          0.08
+        );
+      }
+      const head = spell._searchPathHead
+        .copy(pathNodes[currentSegment])
+        .lerp(pathNodes[currentSegment + 1], edgeProgress);
+      for (let level = 0; level <= currentSegment; level++) {
+        tracePositions.setXYZ(level, pathNodes[level].x, pathNodes[level].y, pathNodes[level].z);
+      }
+      tracePositions.setXYZ(currentSegment + 1, head.x, head.y, head.z);
+      tracePositions.needsUpdate = true;
+      spell._searchTrace.geometry.setDrawRange(0, currentSegment + 2);
+      spell._searchHead.position.copy(head);
+      spell._searchHead.scale.setScalar(1 + 0.22 * Math.sin(elapsed * 4) ** 2);
+    }
     spell._searchLevels?.forEach((level) => {
       level.markers.visible = level.depth <= depth;
       if (level.edges) level.edges.visible = level.depth <= depth;
@@ -408,7 +465,14 @@ const pVsNp = {
         ? 1 + 0.035 * Math.sin(elapsed * 4)
         : 1);
     });
-    spell._certificateNodes?.forEach((node) => { node.visible = node.userData.variableIndex < depth; });
+    const checkingIndex = Math.floor(elapsed * 1.4) % depth;
+    spell._certificateNodes?.forEach((node) => {
+      node.visible = node.userData.variableIndex < depth;
+      node.scale.setScalar(node.visible && node.userData.variableIndex === checkingIndex ? 1.6 : 1);
+    });
+    if (spell._verifierCore) {
+      spell._verifierCore.scale.setScalar(1 + 0.14 * (0.5 + 0.5 * Math.sin(elapsed * 3)));
+    }
   },
   readout(spell) {
     const n = spell.params.variables ?? 5;
@@ -428,7 +492,7 @@ const navierStokes = {
   secondary: '#34d399',
   hasLiveReadout: true,
   initialReadout: String.raw`OPEN • For 3D incompressible flow, existence and smoothness of solutions for all time remain unresolved.`,
-  description: 'Explore a stylized vortex flow and its velocity field; this is a visualization, not a numerical solution.',
+  description: 'Switch one shared vortex flow between moving particles and velocity vectors; this is a visualization, not a numerical solution.',
   views: navierStokesViews,
   controls: [
     addChoice('representation', 'Representation', 'particles', [
@@ -448,8 +512,8 @@ const navierStokes = {
   ],
   build(spell) {
     const scene = new THREE.Group();
-    scene.rotation.x = Math.PI / 2 - 0.22;
-    scene.position.y = -0.62;
+    scene.rotation.x = Math.PI / 2 - 0.38;
+    scene.position.y = -0.72;
     const ringCount = 8;
     const arrowsPerRing = 20;
     const fieldSamples = [];
@@ -621,6 +685,7 @@ const navierStokes = {
     spell._vorticityStreamlineRings = streamlineRings;
     spell._vorticityStreamlineArcs = streamlineArcs;
     spell._representationBlend = spell.params.representation === 'vectors' ? 1 : 0;
+    spell._streamlineBlend = spell.params.streamlines === 'off' ? 0 : 1;
     return { flow: scene };
   },
   update(spell, elapsed, delta = 0) {
@@ -629,11 +694,13 @@ const navierStokes = {
     const speed = spell.params.flowSpeed ?? 0.8;
     const viscosity = spell.params.viscosity ?? 0.45;
     const turbulence = Math.max(0, Math.min(1, (speed / 1.6) * (1 - viscosity)));
+    const zAmplitude = 0.16 * turbulence;
+    const flowHeight = (angle, phase) => zAmplitude * Math.sin(2 * angle + phase);
     const angularSpeedAtRadius = (radius) => speed * (1.05 - viscosity * 0.32) / (0.4 + radius * radius);
     const trailDuration = 0.16 + (1 - viscosity) * 0.36 + speed * 0.06;
     const targetBlend = spell.params.representation === 'vectors' ? 1 : 0;
     const currentBlend = spell._representationBlend ?? targetBlend;
-    if (fxState.enabled && spell.params.motion !== 'still') {
+    if (shouldAnimate() && spell.params.motion !== 'still') {
       const step = Math.min(Math.abs(targetBlend - currentBlend), Math.max(0, delta) / 0.72);
       spell._representationBlend = currentBlend + Math.sign(targetBlend - currentBlend) * step;
     } else {
@@ -650,7 +717,7 @@ const navierStokes = {
       const a = angle + elapsed * angularSpeed;
       attribute.array[i * 3] = Math.cos(a) * radius;
       attribute.array[i * 3 + 1] = Math.sin(a) * radius;
-      attribute.array[i * 3 + 2] = 0;
+      attribute.array[i * 3 + 2] = flowHeight(a, phase);
       for (let segment = 0; segment < spell._flowTrailSegments; segment++) {
         for (let endpoint = 0; endpoint < 2; endpoint++) {
           const age = (segment + endpoint) / spell._flowTrailSegments;
@@ -660,7 +727,7 @@ const navierStokes = {
           const offset = ((i * spell._flowTrailSegments + segment) * 2 + endpoint) * 3;
           trailAttribute.array[offset] = Math.cos(trailAngle) * trailRadius;
           trailAttribute.array[offset + 1] = Math.sin(trailAngle) * trailRadius;
-          trailAttribute.array[offset + 2] = 0;
+          trailAttribute.array[offset + 2] = flowHeight(trailAngle, phase);
         }
       }
     });
@@ -680,7 +747,16 @@ const navierStokes = {
       spell._vortexGlow.scale.setScalar(pulse * (1 + turbulence * 0.22));
     }
     if (spell._vorticityStreamlines) {
-      spell._vorticityStreamlines.visible = spell.params.streamlines !== 'off';
+      const targetGuideBlend = spell.params.streamlines === 'off' ? 0 : 1;
+      const currentGuideBlend = spell._streamlineBlend ?? targetGuideBlend;
+      if (shouldAnimate() && spell.params.motion !== 'still') {
+        const step = Math.min(Math.abs(targetGuideBlend - currentGuideBlend), Math.max(0, delta) / 0.55);
+        spell._streamlineBlend = currentGuideBlend + Math.sign(targetGuideBlend - currentGuideBlend) * step;
+      } else {
+        spell._streamlineBlend = targetGuideBlend;
+      }
+      spell._vorticityStreamlines.visible = spell._streamlineBlend > 0 || targetGuideBlend > 0;
+      setOpacity(spell._vorticityStreamlines, spell._streamlineBlend, 'guideOpacity');
     }
     spell._vorticityStreamlineRings?.forEach(({ ring, phase }) => {
       ring.scale.setScalar(1 + 0.012 * Math.sin(elapsed * 1.4 + phase));
@@ -704,8 +780,12 @@ const navierStokes = {
       const y = Math.sin(currentAngle) * radius;
       const pulse = 0.88 + turbulence * 0.18 * (0.5 + 0.5 * Math.sin(elapsed * 2.4 + phase));
       const arrowLength = length * pulse * blend;
-      arrow.position.set(x, y, 0);
-      direction.set(-Math.sin(currentAngle), Math.cos(currentAngle), 0);
+      arrow.position.set(x, y, flowHeight(currentAngle, phase));
+      direction.set(
+        -Math.sin(currentAngle),
+        Math.cos(currentAngle),
+        (2 * zAmplitude / radius) * Math.cos(2 * currentAngle + phase)
+      ).normalize();
       arrow.setDirection(direction);
       arrow.setLength(arrowLength, arrowLength * 0.28, arrowLength * 0.2);
     });
@@ -760,9 +840,11 @@ const hodge = {
       dot(cycles, [1.13, 0, 0.04], '#fff0b0', 0.06),
       dot(cycles, [1.13, 0, 0.04], '#bae6fd', 0.06)
     ];
+    const intersectionPulse = dot(cycles, [1.13, 0, 0.045], '#ffffff', 0.038, 0.92);
     spell._cycleA = aCycle;
     spell._cycleB = bCycle;
     spell._cycleMarkers = cycleMarkers;
+    spell._cycleIntersection = intersectionPulse;
 
     const cohomology = new THREE.Group();
     const cohomologySurface = surface.clone();
@@ -796,6 +878,13 @@ const hodge = {
       spell._cycleMarkers[1].visible = cycle === 'b' || cycle === 'both';
       spell._cycleMarkers[1].position.set(0.83 + 0.3 * Math.cos(bPhase), 0, 0.3 * Math.sin(bPhase));
     }
+    if (spell._cycleIntersection) {
+      const cyclesMeet = cycle === 'both';
+      spell._cycleIntersection.visible = cyclesMeet;
+      spell._cycleIntersection.scale.setScalar(
+        cyclesMeet ? 1 + 0.7 * (0.5 + 0.5 * Math.sin(aPhase - bPhase)) : 1
+      );
+    }
     spell._hodgeMarkers?.forEach((marker) => {
       marker.visible = marker.userData.index < (spell.params.degree ?? 2) * 2;
       marker.scale.setScalar(1 + 0.22 * (0.5 + 0.5 * Math.sin(elapsed * 2.2 + marker.userData.index * 0.9)));
@@ -826,6 +915,7 @@ const poincare = {
   controls: [
     viewControl(poincareViews, 'loop'),
     addSlider('contraction', 'Contract the loop', 0, 1, 0.01, 0.15, (v) => `${Math.round(v * 100)}%`, { showWhen: (p) => p.view === 'loop' }),
+    addSlider('ricciFlow', 'Illustrative Ricci flow', 0, 1, 0.01, 0, (v) => `${Math.round(v * 100)}%`, { showWhen: (p) => p.view === 'sphere' }),
     addSlider('spin', 'Spherical model spin', 0, 1.5, 0.05, 0.25, (v) => `${v.toFixed(2)}×`)
   ],
   build(spell) {
@@ -899,12 +989,18 @@ const poincare = {
     }
     const spin = spell.params.spin ?? 0.25;
     spell.layers.loop.rotation.y = elapsed * spin * 0.15;
+    const ricciFlow = spell.params.ricciFlow ?? 0;
+    const sphereBreath = 1 + 0.012 * Math.sin(elapsed * 1.6);
+    spell.layers.sphere.scale.setScalar((1 - ricciFlow * 0.62) * sphereBreath);
     spell.layers.sphere.rotation.y = -elapsed * spin * 0.1;
     spell._ricciBands?.forEach((band, index) => {
       band.scale.setScalar(1 + 0.035 * Math.sin(elapsed * 1.8 + index * 1.2));
     });
   },
   readout(spell) {
+    if (spell.params.view === 'sphere') {
+      return String.raw`SOLVED • Perelman proved the conjecture using Ricci flow. The \(S^3\) model is a 3D analogy; its illustrative contraction is not a Ricci-flow simulation.`;
+    }
     return String.raw`SOLVED • Perelman proved the conjecture in 2002–2003. Loop contraction is a visual analogy; \(S^3\) itself is four-dimensional.`;
   }
 };
@@ -960,7 +1056,10 @@ function createOpenProblemSpell(definition) {
     onParamChange(id) {
       if (id === 'view' && this.root) this._transitionView(this.params.view);
       if (id === 'zeros' && this._phasePortrait) this._phasePortrait.drawTime = 0;
-      const updateElapsed = definition.id === 'navier-stokes' ? this._elapsed : 0;
+      const updateElapsed = definition.id === 'navier-stokes'
+        && shouldAnimate()
+        && this.params.motion !== 'still'
+        ? this._elapsed : 0;
       definition.update?.(this, updateElapsed, 0);
       this._updateReadout();
     },
@@ -1038,9 +1137,8 @@ function createOpenProblemSpell(definition) {
         setOpacity(incoming, progress);
         if (transition.t >= 1) this._finishViewTransition();
       }
-      const animateDefinition = definition.id === 'navier-stokes'
-        ? fxState.enabled && this.params.motion !== 'still'
-        : shouldAnimate();
+      const animateDefinition = shouldAnimate()
+        && (definition.id !== 'navier-stokes' || this.params.motion !== 'still');
       definition.update?.(this, animateDefinition ? elapsed : 0, animateDefinition ? delta : 0);
     },
 

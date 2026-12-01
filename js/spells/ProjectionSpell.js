@@ -6,8 +6,7 @@ const sstep = THREE.MathUtils.smoothstep;
 const lerp = THREE.MathUtils.lerp;
 const TAU = Math.PI * 2;
 const ADD = THREE.AdditiveBlending;
-const shouldAnimateIntro = () =>
-  fxState.enabled && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+const shouldAnimateIntro = () => fxState.enabled;
 
 const _col = new THREE.Color();
 const hsl = (h, s, l) => {

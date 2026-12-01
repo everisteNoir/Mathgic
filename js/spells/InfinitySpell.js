@@ -2,8 +2,7 @@ import * as THREE from 'three';
 import { fxState } from '../core/FXState.js?v=23';
 import { renderMathInElementSafe } from '../core/MathRenderer.js?v=26';
 
-const shouldAnimateIntro = () =>
-  fxState.enabled && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+const shouldAnimateIntro = () => fxState.enabled;
 
 const material = (color, opacity = 0.9, size = 0.06) => new THREE.PointsMaterial({
   color,

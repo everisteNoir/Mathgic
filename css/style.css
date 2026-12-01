@@ -4808,13 +4808,6 @@ body.fx-off #grimoire.chapter-arrival .chapter-page .page-title,
 body.fx-off #grimoire.chapter-arrival .spell-live-readout {
   animation: none !important;
 }
-@media (prefers-reduced-motion: reduce) {
-  #grimoire.chapter-arrival .chapter-page-overline-label,
-  #grimoire.chapter-arrival .chapter-page .page-title,
-  #grimoire.chapter-arrival .spell-live-readout {
-    animation: none !important;
-  }
-}
 body.focus-mode .floating-mathgic-title {
   opacity: 0 !important;
   visibility: hidden !important;

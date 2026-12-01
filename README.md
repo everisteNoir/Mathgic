@@ -9,8 +9,9 @@
 
 ### Distinctive chapter effects
 - Every chapter from Non-Euclidean Geometry onward has a chapter-specific arrival signature.
-- The interactive models add chapter-specific motion: curvature wavefronts, a Riemann zero scanner and a progressively drawn complex-plane zeta trace, a pulsing P vs NP search frontier, viscosity-reactive Navier–Stokes wakes and dense, centrally symmetric moving vorticity vectors with toggleable animated circular streamlines, tracers and a Dynamic/Still motion toggle, moving Hodge cycles and Ricci-flow-inspired bands.
-- Global FX disables motion across all chapters; other animations respect reduced-motion, while Navier–Stokes offers a local Dynamic/Still override.
+- The interactive models add chapter-specific motion: curvature wavefronts, a Riemann zero scanner and a progressively drawn complex-plane zeta trace, a pulsing P vs NP search frontier, a tilted Navier–Stokes vortex with one shared particle/vector flow that morphs between representations, toggleable animated circular guides and a Dynamic/Still motion toggle, moving Hodge cycles and Ricci-flow-inspired bands.
+- Chapters 06–11 now add geodesic tracers, zero-synchronized scanning, animated candidate paths and certificate checks, viscosity-shaped 3D flow, cycle-intersection pulses, and an adjustable Ricci-flow-inspired contraction. These remain teaching illustrations, not proofs or numerical solvers.
+- FX Off pauses motion across chapters. The initial FX setting follows the OS reduced-motion preference; explicitly choosing FX On resumes the 3D animations in chapters 02–11. Navier–Stokes also offers a local Dynamic/Still override.
 
 ## Build 23 highlights
 
@@ -48,7 +49,11 @@
 - The paper fade updates material opacity and visibility only; it does not rebuild page geometry.
 - Hold intro/fade reuse the existing particle and instanced-fragment pools.
 - Core materialization uses a cached parent transform and cached material references.
-- Run static HTTP serving as usual. Three.js and KaTeX use pinned jsDelivr dependencies, so the first load requires Internet access.
+- Three.js, KaTeX, and all display fonts are bundled locally, so the app makes no third-party CDN requests at runtime.
+
+## Vendored dependencies
+- Three.js 0.160.0 and KaTeX 0.16.22 are stored in `assets/vendor/`; their licenses are included alongside the files.
+- Cinzel, Cormorant Garamond, Inter, and JetBrains Mono are stored in `assets/fonts/` with their SIL Open Font Licenses.
 
 ## Run
 Serve this folder with a static HTTP server or deploy it to Netlify/Cloudflare Pages.

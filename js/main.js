@@ -1,17 +1,17 @@
 import { EventBus } from './core/EventBus.js?v=23';
 import { AudioEngine } from './core/AudioEngine.js?v=25';
-import { Engine } from './core/Engine.js?v=38';
+import { Engine } from './core/Engine.js?v=39';
 import { SpellManager } from './spells/SpellManager.js?v=38';
 import { UIController } from './ui/UIController.js?v=45';
 import { Grimoire } from './ui/Grimoire.js?v=45';
 
 // Import Mathgic Spell Modules
 import { DualMorphSpell } from './spells/DualMorphSpell.js?v=24';
-import { GoldenRatioSpell } from './spells/GoldenRatioSpell.js?v=27';
-import { InfinitySpell } from './spells/InfinitySpell.js?v=26';
-import { NonEuclideanSpell } from './spells/NonEuclideanSpell.js?v=28';
-import { ProjectionSpell } from './spells/ProjectionSpell.js?v=40';
-import { OpenProblemsSpells } from './spells/OpenProblemsSpells.js?v=12';
+import { GoldenRatioSpell } from './spells/GoldenRatioSpell.js?v=28';
+import { InfinitySpell } from './spells/InfinitySpell.js?v=27';
+import { NonEuclideanSpell } from './spells/NonEuclideanSpell.js?v=30';
+import { ProjectionSpell } from './spells/ProjectionSpell.js?v=41';
+import { OpenProblemsSpells } from './spells/OpenProblemsSpells.js?v=18';
 
 window.addEventListener('DOMContentLoaded', () => {
   const container = document.getElementById('canvas-container');

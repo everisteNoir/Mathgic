@@ -424,7 +424,7 @@ export class Engine {
 
   playChapterSignature(chapterId, color = '#d9b979', secondaryColor = '#8bd8f4') {
     this._clearChapterSignature();
-    if (!fxState.enabled || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    if (!fxState.enabled) return;
     const group = new THREE.Group();
     group.name = `ChapterSignature:${chapterId}`;
     this.worldPivot.add(group);
