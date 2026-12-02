@@ -37,6 +37,27 @@ export const NonEuclideanSpell = {
       step: 0.05,
       default: 1.0,
       format: (v) => String.raw`\(${v.toFixed(2)}\times\)`
+    },
+    {
+      id: 'size',
+      label: 'Triangle size',
+      min: 0.4,
+      max: 1.3,
+      step: 0.02,
+      default: 1,
+      format: (v) => String.raw`\(${Math.round(v * 100)}\%\)`
+    },
+    {
+      id: 'reroll',
+      type: 'action',
+      label: 'Try another triangle',
+      buttonLabel: 'Throw the corners somewhere new'
+    },
+    {
+      id: 'rays',
+      type: 'toggle',
+      label: 'Two initially parallel rays',
+      default: true
     }
   ],
 
@@ -50,6 +71,9 @@ export const NonEuclideanSpell = {
   wavefronts: null,
   basePositions: null,
   _introT: 1,
+  _baseCorners: null,
+  _rays: null,
+  _colorRegime: null,
 
   onActivate(engine) {
     this.engine = engine;
@@ -103,6 +127,22 @@ export const NonEuclideanSpell = {
       new THREE.Vector2(-0.92, 0.58)
     ];
     this._triangleCorners = corners;
+    this._baseCorners = corners.map((c) => c.clone());
+
+    // Two rays that start parallel; curvature decides whether they drift apart, stay put or meet.
+    this._rays = [-1, 1].map((side) => {
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(64 * 3), 3));
+      const ray = new THREE.Line(geometry, new THREE.LineBasicMaterial({
+        color: side < 0 ? '#f0abfc' : '#86efac', transparent: true, opacity: 0.95, depthWrite: false
+      }));
+      const head = new THREE.Mesh(
+        new THREE.SphereGeometry(0.04, 12, 10),
+        new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.95, depthWrite: false })
+      );
+      this.group.add(ray, head);
+      return { side, ray, head, count: 0 };
+    });
     this.geodesicVertices = corners.map(() => {
       const marker = new THREE.Mesh(
         new THREE.SphereGeometry(0.045, 12, 10),
@@ -162,17 +202,82 @@ export const NonEuclideanSpell = {
     this._deformManifold(0);
   },
 
-  onParamChange(id, val) {
-    if (id === 'curvature' && this._readoutEl) {
-      if (val < -0.05) {
-        this._readoutEl.textContent = String.raw`HYPERBOLIC \(K=${val.toFixed(2)}\) • Triangle \(\sum\theta<180^\circ\) • Parallels diverge`;
-      } else if (val > 0.05) {
-        this._readoutEl.textContent = String.raw`SPHERICAL \(K=+${val.toFixed(2)}\) • Triangle \(\sum\theta>180^\circ\) • Parallels converge`;
-      } else {
-        this._readoutEl.textContent = String.raw`EUCLIDEAN \(K=0.00\) • Triangle \(\sum\theta=180^\circ\) • Flat space`;
-      }
-      renderMathInElementSafe(this._readoutEl);
+  /** Gauss–Bonnet for a small geodesic triangle: angle sum = 180° + K·Area (illustrative scale). */
+  _triangleArea() {
+    const c = this._baseCorners;
+    if (!c) return 0;
+    const size = this.params.size ?? 1;
+    const area = 0.5 * Math.abs(
+      (c[1].x - c[0].x) * (c[2].y - c[0].y) - (c[2].x - c[0].x) * (c[1].y - c[0].y)
+    ) * size * size;
+    return area;
+  },
+
+  _updateReadout() {
+    if (!this._readoutEl) return;
+    const K = this.params.curvature ?? -0.8;
+    const sum = Math.max(0, 180 + (K * this._triangleArea() * 180) / Math.PI);
+    const sumText = `${sum.toFixed(0)}^\\circ`;
+    if (K < -0.05) {
+      this._readoutEl.textContent = String.raw`HYPERBOLIC \(K=${K.toFixed(2)}\) • Triangle \(\sum\theta\approx${sumText}<180^\circ\) • Parallels diverge`;
+    } else if (K > 0.05) {
+      this._readoutEl.textContent = String.raw`SPHERICAL \(K=+${K.toFixed(2)}\) • Triangle \(\sum\theta\approx${sumText}>180^\circ\) • Parallels converge`;
+    } else {
+      this._readoutEl.textContent = String.raw`EUCLIDEAN \(K=0.00\) • Triangle \(\sum\theta=180^\circ\) • Flat space`;
     }
+    renderMathInElementSafe(this._readoutEl);
+  },
+
+  onParamChange(id) {
+    if (id === 'curvature' || id === 'size') this._updateReadout();
+  },
+
+  onAction(id) {
+    if (id !== 'reroll' || !this._baseCorners) return;
+    // Three corners at random angles around the centre, spread so the triangle never collapses.
+    const start = Math.random() * Math.PI * 2;
+    this._baseCorners.forEach((corner, i) => {
+      const angle = start + (i * Math.PI * 2) / 3 + (Math.random() - 0.5) * 0.9;
+      const radius = 0.7 + Math.random() * 0.3;
+      corner.set(Math.cos(angle) * radius, Math.sin(angle) * radius);
+    });
+    this._updateReadout();
+  },
+
+  /** Rays that start parallel: spread by cosh(√−K·s) when K<0, converge by cos(√K·s) when K>0. */
+  _updateRays(K, elapsed, speed) {
+    if (!this._rays) return;
+    const show = this.params.rays !== false;
+    const root = Math.sqrt(Math.abs(K)) * 1.25;
+    this._rays.forEach(({ side, ray, head }, index) => {
+      ray.visible = show;
+      head.visible = show;
+      if (!show) return;
+      const attr = ray.geometry.attributes.position;
+      const total = attr.count;
+      let shown = 0;
+      for (let i = 0; i < total; i++) {
+        const s = (i / (total - 1)) * 2.6;
+        let spread = 1;
+        if (K < -0.05) spread = Math.cosh(root * s);
+        else if (K > 0.05) spread = Math.cos(root * s);
+        const x = side * 0.3 * spread;
+        const z = -1.3 + s;
+        if (Math.hypot(x, z) > 1.5 || (K > 0.05 && spread < -0.02)) break;
+        attr.array[i * 3] = x;
+        attr.array[i * 3 + 1] = this._evalSurface(x, z, K, elapsed, speed) + 0.045;
+        attr.array[i * 3 + 2] = z;
+        shown++;
+      }
+      attr.needsUpdate = true;
+      ray.geometry.setDrawRange(0, shown);
+      if (shown > 1) {
+        const t = (elapsed * 0.22 * Math.max(0.4, speed) + index * 0.0) % 1;
+        const at = Math.min(shown - 1, Math.floor(t * (shown - 1)));
+        head.position.set(attr.array[at * 3], attr.array[at * 3 + 1] + 0.02, attr.array[at * 3 + 2]);
+        head.scale.setScalar(1 + 0.25 * Math.sin(elapsed * 5));
+      } else head.visible = false;
+    });
   },
 
   _evalSurface(x, z, K, elapsed, speed) {
@@ -216,6 +321,7 @@ export const NonEuclideanSpell = {
 
     // Deform horizon ring height
     this.horizonRing.position.y = K > 0 ? -0.4 * K : 0;
+    this._updateRays(K, elapsed, speed);
 
     // Update curved geodesic triangle vertices on the manifold
     const triCorners = this._triangleCorners;
@@ -272,6 +378,16 @@ export const NonEuclideanSpell = {
   },
 
   onUpdate(elapsed, delta) {
+    if (this._baseCorners && this._triangleCorners) {
+      // Corners glide to their targets (instantly with FX off) so a re-roll or resize never pops.
+      const size = this.params.size ?? 1;
+      const follow = shouldAnimateIntro() ? 1 - Math.exp(-delta * 6) : 1;
+      this._triangleCorners.forEach((corner, i) => {
+        const target = this._baseCorners[i];
+        corner.x += (target.x * size - corner.x) * follow;
+        corner.y += (target.y * size - corner.y) * follow;
+      });
+    }
     this._deformManifold(shouldAnimateIntro() ? elapsed : 0);
     if (this._introT < 1 && this.group) {
       if (!shouldAnimateIntro()) this._introT = 1;
@@ -297,6 +413,8 @@ export const NonEuclideanSpell = {
       this.geodesicVertices = null;
       this.geodesicTracers = null;
       this._triangleCorners = null;
+      this._baseCorners = null;
+      this._rays = null;
       this.wavefronts = null;
       this._introT = 1;
       this._colorRegime = null;

@@ -2,6 +2,13 @@
 
 ## Build 25 highlights
 
+### New hands-on interactions (chapters 05–11, except Navier–Stokes)
+- **Non-Euclidean:** two initially parallel rays diverge, stay parallel or meet depending on curvature; resize the geodesic triangle or throw its corners somewhere new and read its live angle sum (Gauss–Bonnet, illustrative).
+- **Riemann Hypothesis:** switch off the automatic trace, climb the critical line by hand and watch \|ζ\| shrink; the zero hunter jumps to the next zero and celebrates when the path touches the origin.
+- **P vs NP:** hide a secret answer, watch brute force scan the leaves one by one, then verify the answer in a single step.
+- **Hodge Conjecture:** mix a curve pA + qB on the torus by choosing how many turns it makes around the ring and around the tube.
+- **Poincaré Conjecture:** pull a loop tight on a sphere (it shrinks to a point) or on a donut (it jams around the hole), with an automatic pull button.
+
 ### Smoother interface motion
 - Table-of-contents entries rise in one after another, with a gold underline sweep and a livelier arrow on hover.
 - Page-pane swaps use a softer exit and a longer, eased entrance.

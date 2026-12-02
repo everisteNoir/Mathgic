@@ -138,8 +138,42 @@ const riemann = {
   views: riemannViews,
   controls: [
     viewControl(riemannViews, 'phase-portrait'),
-    addSlider('zeros', 'Zeros to reveal', 4, 10, 1, 8, (v) => `${v} zeros`)
+    addSlider('zeros', 'Zeros to reveal', 4, 10, 1, 8, (v) => `${v} zeros`),
+    {
+      id: 'autoTrace', type: 'toggle', label: 'Trace automatically', default: true,
+      showWhen: (p) => p.view === 'phase-portrait' || p.view === 'zeta-curve'
+    },
+    addSlider('scrub', 'Climb the critical line', 0, 1, 0.002, 0, (v) => `t = ${(v * 49.7738).toFixed(1)}`,
+      { showWhen: (p) => p.autoTrace === false && (p.view === 'phase-portrait' || p.view === 'zeta-curve') }),
+    {
+      id: 'nextZero', type: 'action', label: 'Zero hunter', buttonLabel: 'Jump to the next zero',
+      showWhen: (p) => p.view === 'phase-portrait' || p.view === 'zeta-curve'
+    }
   ],
+  action(spell, id) {
+    if (id !== 'nextZero' || !spell._ordinates) return;
+    const ordinates = spell._ordinates;
+    const top = ordinates[ordinates.length - 1];
+    const count = spell.params.zeros ?? 8;
+    const current = (spell._scrubVis ?? 0) * top;
+    const next = ordinates.slice(0, count).find((value) => value > current + 0.3);
+    spell.params.autoTrace = false;
+    spell.params.scrub = next === undefined ? 0 : next / top;
+  },
+  paramChange(spell, id) {
+    if (id === 'autoTrace' && spell.params.autoTrace === false) {
+      // Take over from wherever the automatic trace currently is.
+      const plot = spell._phasePortrait;
+      const top = spell._ordinates?.[spell._ordinates.length - 1] ?? 1;
+      if (plot && spell._activeView === 'phase-portrait') {
+        spell.params.scrub = Math.min(1, plot.drawTime / 9);
+      } else {
+        spell.params.scrub = Math.min(1, spell._scrubVis ?? 0);
+      }
+      spell._scrubVis = spell.params.scrub;
+      void top;
+    }
+  },
   build(spell) {
     const ordinates = [14.1347251417, 21.0220396388, 25.0108575801, 30.4248761259, 32.9350615877, 37.5861781588, 40.9187190121, 43.3270732809, 48.0051508812, 49.7738324777];
     const critical = new THREE.Group();
@@ -238,6 +272,9 @@ const riemann = {
     phaseHead.visible = false;
     const phaseZeroIndices = ordinates.map((height) => zetaSamples.findIndex(({ t }) => t === height));
 
+    spell._ordinates = ordinates;
+    spell._scrubVis = 0;
+    spell._zetaProbe = null;
     spell._zeroMarks = zeroMarks;
     spell._gapMarks = gapMarks;
     spell._zeroScanner = zeroScanner;
@@ -246,6 +283,9 @@ const riemann = {
       group: phasePortrait,
       points: phasePoints,
       traces: [phaseGlow, phaseTrace],
+      radii: phaseRadii,
+      times: zetaSamples.map(({ t }) => t),
+      caught: false,
       zeroIndices: phaseZeroIndices,
       origin: phaseOrigin,
       head: phaseHead,
@@ -284,10 +324,26 @@ const riemann = {
       marker.position.lerpVectors(points[index], points[Math.min(index + 1, points.length - 1)], position - index);
       marker.scale.setScalar(1 + 0.3 * Math.sin(elapsed * 3) ** 2);
     };
+    const manual = spell.params.autoTrace === false;
+    const ordinatesList = spell._ordinates;
+    const topOrdinate = ordinatesList ? ordinatesList[ordinatesList.length - 1] : 1;
+    if (manual) {
+      // The scrub value is the user's; the visual value glides toward it.
+      const target = spell.params.scrub ?? 0;
+      const follow = shouldAnimate() ? 1 - Math.exp(-delta * 5) : 1;
+      spell._scrubVis += (target - spell._scrubVis) * follow;
+    }
     if (spell._zetaCurve) {
-      const phase = ((elapsed * 0.075) % 1 + 1) % 1;
-      moveCursor(spell._zetaCurve.realCursor, spell._zetaCurve.realCurvePoints, phase);
-      moveCursor(spell._zetaCurve.imaginaryCursor, spell._zetaCurve.imaginaryCurvePoints, (phase + 0.5) % 1);
+      if (manual) {
+        const o0 = ordinatesList[0];
+        const progress = THREE.MathUtils.clamp((spell._scrubVis * topOrdinate - o0) / (topOrdinate - o0), 0, 1);
+        moveCursor(spell._zetaCurve.realCursor, spell._zetaCurve.realCurvePoints, progress);
+        moveCursor(spell._zetaCurve.imaginaryCursor, spell._zetaCurve.imaginaryCurvePoints, progress);
+      } else {
+        const phase = ((elapsed * 0.075) % 1 + 1) % 1;
+        moveCursor(spell._zetaCurve.realCursor, spell._zetaCurve.realCurvePoints, phase);
+        moveCursor(spell._zetaCurve.imaginaryCursor, spell._zetaCurve.imaginaryCurvePoints, (phase + 0.5) % 1);
+      }
     }
     if (spell._phasePortrait) {
       const plot = spell._phasePortrait;
@@ -305,15 +361,42 @@ const riemann = {
           : drawDuration;
       }
       const drawProgress = shouldAnimate() ? Math.min(1, plot.drawTime / drawDuration) : 1;
-      const drawnCount = Math.min(targetSampleCount, Math.floor(targetSampleCount * drawProgress));
+      const drawnCount = manual
+        ? Math.min(targetSampleCount, Math.max(1, Math.round(spell._scrubVis * (plot.points.length - 1)) + 1))
+        : Math.min(targetSampleCount, Math.floor(targetSampleCount * drawProgress));
       plot.traces.forEach((trace) => trace.geometry.setDrawRange(0, drawnCount));
       plot.head.visible = drawnCount > 0;
       if (drawnCount > 0) plot.head.position.copy(plot.points[drawnCount - 1]);
       plot.head.scale.setScalar(1 + 0.28 * Math.sin(elapsed * 3) ** 2);
       plot.origin.scale.setScalar(1 + 0.18 * Math.sin(elapsed * 2.4) ** 2);
+      if (manual && drawnCount > 0) {
+        // Close to the origin means close to a zero: celebrate it.
+        const idx = drawnCount - 1;
+        const magnitude = plot.radii[idx];
+        const t = plot.times[idx];
+        const near = magnitude < 0.28 && ordinatesList.some((value) => Math.abs(value - t) < 0.45);
+        plot.head.material.color.set(near ? '#fde68a' : '#ff7584');
+        if (near) {
+          plot.head.scale.setScalar(1.7 + 0.5 * Math.sin(elapsed * 9) ** 2);
+          plot.origin.scale.setScalar(2 + 0.9 * Math.sin(elapsed * 9) ** 2);
+        }
+        const previous = spell._zetaProbe;
+        const changed = !previous || near !== previous.near || Math.abs(t - previous.t) > 0.4;
+        spell._zetaProbe = { t, magnitude, near, zero: near ? ordinatesList.findIndex((v) => Math.abs(v - t) < 0.45) + 1 : 0 };
+        if (changed) spell._updateReadout();
+      } else if (!manual) {
+        plot.head.material.color.set('#ff7584');
+        spell._zetaProbe = null;
+      }
     }
   },
   readout(spell) {
+    const probe = spell._zetaProbe;
+    if (spell.params.autoTrace === false && probe && spell.params.view === 'phase-portrait') {
+      return probe.near
+        ? String.raw`ZERO CAUGHT • At \(t\approx${probe.t.toFixed(2)}\) the path touches the origin: \(\lvert\zeta\rvert\approx${probe.magnitude.toFixed(2)}\). That is non-trivial zero #${probe.zero}, and it sits on \(\operatorname{Re}(s)=\frac12\).`
+        : String.raw`HUNTING • At \(t=${probe.t.toFixed(2)}\) the distance to the origin is \(\lvert\zeta\rvert\approx${probe.magnitude.toFixed(2)}\). Climb until the red head returns to the centre.`;
+    }
     if (spell.params.view === 'phase-portrait') {
       return String.raw`PHASE PORTRAIT • The red path traces \(\zeta(\frac12+it)\) through the complex plane. Known zeros return it to the origin; the gradual trace is numerical, not a proof.`;
     }
@@ -339,8 +422,43 @@ const pVsNp = {
   views: pVsNpViews,
   controls: [
     viewControl(pVsNpViews, 'search'),
-    addSlider('variables', 'Binary choices', 2, 7, 1, 5, (v) => `n = ${v} · ${2 ** v} candidates`)
+    addSlider('variables', 'Binary choices', 2, 7, 1, 5, (v) => `n = ${v} · ${2 ** v} candidates`),
+    {
+      id: 'plant', type: 'action', label: 'Hidden answer',
+      buttonLabel: (spell) => spell._secret == null ? 'Hide a secret answer and search for it' : 'Hide a different secret answer'
+    },
+    {
+      id: 'verify', type: 'action', label: 'Verifier',
+      buttonLabel: 'Check the answer in one step',
+      disabled: (spell) => spell._secret == null
+    }
   ],
+  action(spell, id) {
+    const count = 2 ** (spell.params.variables ?? 5);
+    if (id === 'plant') {
+      let secret = Math.floor(Math.random() * count);
+      if (secret === spell._secret) secret = (secret + 1 + Math.floor(Math.random() * (count - 1))) % count;
+      spell._secret = secret;
+      spell._scan = 0;
+      spell._found = false;
+      spell._verifyFlash = 0;
+      if (!shouldAnimate()) {
+        spell._scan = secret;
+        spell._found = true;
+      }
+    } else if (id === 'verify' && spell._secret != null) {
+      spell._verifyFlash = 1;
+      spell._verified = true;
+    }
+  },
+  paramChange(spell, id) {
+    if (id === 'variables') {
+      spell._secret = null;
+      spell._found = false;
+      spell._scan = 0;
+      spell._verified = false;
+    }
+  },
   build(spell) {
     const search = new THREE.Group();
     const levels = [];
@@ -419,6 +537,14 @@ const pVsNp = {
       marker.userData.variableIndex = i;
       variableNodes.push(marker);
     }
+    const secretMarker = dot(search, [0, 0, 0.12], '#fb7185', 0.07, 0.98);
+    secretMarker.visible = false;
+    spell._secret = null;
+    spell._scan = 0;
+    spell._found = false;
+    spell._verified = false;
+    spell._verifyFlash = 0;
+    spell._secretMarker = secretMarker;
     spell._searchLevels = levels;
     spell._searchTrace = searchTrace;
     spell._searchHead = searchHead;
@@ -428,10 +554,38 @@ const pVsNp = {
     spell._verifierCore = verifierCore;
     return { search, verifier };
   },
-  update(spell, elapsed) {
+  update(spell, elapsed, delta = 0) {
     const depth = spell.params.variables ?? 5;
     const candidateCount = 2 ** depth;
-    const candidateProgress = (elapsed * 0.42) % candidateCount;
+    let candidateProgress = (elapsed * 0.42) % candidateCount;
+    if (spell._secret != null) {
+      // Brute force: check one leaf after another until the hidden answer is hit.
+      if (!spell._found) {
+        const speed = 3 + candidateCount / 10;
+        spell._scan = Math.min(spell._secret, spell._scan + delta * speed);
+        if (spell._scan >= spell._secret) {
+          spell._found = true;
+          spell._updateReadout();
+        } else if (elapsed - (spell._lastReadoutAt ?? 0) > 0.2) {
+          spell._lastReadoutAt = elapsed;
+          spell._updateReadout();
+        }
+      }
+      candidateProgress = spell._found ? spell._secret + 0.9999 : spell._scan;
+    }
+    spell._verifyFlash = Math.max(0, (spell._verifyFlash ?? 0) - delta * 1.2);
+    if (spell._secretMarker) {
+      const revealed = spell._secret != null && (spell._found || spell._verifyFlash > 0 || spell._verified);
+      spell._secretMarker.visible = revealed;
+      if (revealed) {
+        spell._secretMarker.position.set(
+          ((spell._secret + 0.5) / candidateCount - 0.5) * 3.25,
+          1.18 - depth * 0.35,
+          0.12
+        );
+        spell._secretMarker.scale.setScalar(1.2 + 0.5 * Math.sin(elapsed * 6) ** 2 + spell._verifyFlash * 1.2);
+      }
+    }
     const candidate = Math.floor(candidateProgress);
     const pathProgress = candidateProgress - candidate;
     const depthProgress = pathProgress * depth;
@@ -477,11 +631,19 @@ const pVsNp = {
       node.scale.setScalar(node.visible && node.userData.variableIndex === checkingIndex ? 1.6 : 1);
     });
     if (spell._verifierCore) {
-      spell._verifierCore.scale.setScalar(1 + 0.14 * (0.5 + 0.5 * Math.sin(elapsed * 3)));
+      spell._verifierCore.scale.setScalar(1 + 0.14 * (0.5 + 0.5 * Math.sin(elapsed * 3)) + (spell._verifyFlash ?? 0) * 1.4);
+      spell._verifierCore.material.color.set(spell._verifyFlash > 0 ? '#86efac' : '#a5f3fc');
     }
   },
   readout(spell) {
     const n = spell.params.variables ?? 5;
+    if (spell._secret != null) {
+      const total = 2 ** n;
+      if (spell._found) {
+        return String.raw`FOUND • Brute force needed \(${spell._secret + 1}\) of \(${total}\) checks to find the hidden answer. Checking that answer takes \(1\) step. Finding is the hard part.`;
+      }
+      return String.raw`SEARCHING • \(${Math.floor(spell._scan) + 1}\) of \(2^{${n}}=${total}\) candidates checked so far… Press “Check the answer” to see how fast verifying is.`;
+    }
     return spell.params.view === 'verifier'
       ? String.raw`OPEN • A verifier can check a proposed certificate for an \(n=${n}\)-bit input in polynomial time; finding one efficiently is the open question.`
       : String.raw`OPEN • The displayed search tree has \(2^{${n}}=${2 ** n}\) candidate assignments.`;
@@ -818,8 +980,10 @@ const hodge = {
   controls: [
     viewControl(hodgeViews, 'cycles'),
     addChoice('cycle', 'Highlighted cycle', 'a', [
-      { value: 'a', label: 'A-cycle' }, { value: 'b', label: 'B-cycle' }, { value: 'both', label: 'Both cycles' }
+      { value: 'a', label: 'A-cycle' }, { value: 'b', label: 'B-cycle' }, { value: 'both', label: 'Both cycles' }, { value: 'mix', label: 'Mix pA+qB' }
     ], { showWhen: (p) => p.view === 'cycles' }),
+    addSlider('windA', 'Turns around the ring (p)', 0, 4, 1, 2, (v) => `p = ${v}`, { showWhen: (p) => p.view === 'cycles' && p.cycle === 'mix' }),
+    addSlider('windB', 'Turns around the tube (q)', 0, 4, 1, 3, (v) => `q = ${v}`, { showWhen: (p) => p.view === 'cycles' && p.cycle === 'mix' }),
     addSlider('degree', 'Classes in view', 1, 4, 1, 2, (v) => `${v * 2} markers`, { showWhen: (p) => p.view === 'cohomology' })
   ],
   build(spell) {
@@ -847,6 +1011,18 @@ const hodge = {
       dot(cycles, [1.13, 0, 0.04], '#bae6fd', 0.06)
     ];
     const intersectionPulse = dot(cycles, [1.13, 0, 0.045], '#ffffff', 0.038, 0.92);
+    const mixGeometry = new THREE.BufferGeometry();
+    mixGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(321 * 3), 3));
+    const mixCurve = new THREE.Line(mixGeometry, new THREE.LineBasicMaterial({
+      color: '#f0abfc', transparent: true, opacity: 0.98, depthWrite: false
+    }));
+    mixCurve.visible = false;
+    cycles.add(mixCurve);
+    const mixRider = dot(cycles, [1.13, 0, 0.04], '#ffffff', 0.05, 0.98);
+    mixRider.visible = false;
+    spell._mixCurve = mixCurve;
+    spell._mixRider = mixRider;
+    spell._mixKey = '';
     spell._cycleA = aCycle;
     spell._cycleB = bCycle;
     spell._cycleMarkers = cycleMarkers;
@@ -874,6 +1050,33 @@ const hodge = {
     const cycle = spell.params.cycle ?? 'a';
     if (spell._cycleA) spell._cycleA.visible = cycle === 'a' || cycle === 'both';
     if (spell._cycleB) spell._cycleB.visible = cycle === 'b' || cycle === 'both';
+    if (spell._mixCurve) {
+      // A (p,q) curve winds p times around the ring while winding q times around the tube.
+      const p = spell.params.windA ?? 2;
+      const q = spell.params.windB ?? 3;
+      const mixOn = cycle === 'mix' && p + q > 0;
+      spell._mixCurve.visible = mixOn;
+      spell._mixRider.visible = mixOn;
+      const key = `${p}/${q}`;
+      if (mixOn && key !== spell._mixKey) {
+        spell._mixKey = key;
+        const attr = spell._mixCurve.geometry.attributes.position;
+        for (let i = 0; i < attr.count; i++) {
+          const t = (i / (attr.count - 1)) * Math.PI * 2;
+          const ring = 0.83 + 0.3 * Math.cos(q * t);
+          attr.array[i * 3] = ring * Math.cos(p * t);
+          attr.array[i * 3 + 1] = ring * Math.sin(p * t);
+          attr.array[i * 3 + 2] = 0.3 * Math.sin(q * t) + 0.02;
+        }
+        attr.needsUpdate = true;
+      }
+      if (mixOn) {
+        const t = (elapsed * 0.18) % 1 * Math.PI * 2;
+        const ring = 0.83 + 0.3 * Math.cos(q * t);
+        spell._mixRider.position.set(ring * Math.cos(p * t), ring * Math.sin(p * t), 0.3 * Math.sin(q * t) + 0.04);
+        spell._mixRider.scale.setScalar(1 + 0.3 * Math.sin(elapsed * 4) ** 2);
+      }
+    }
     const aPhase = elapsed * 0.75;
     const bPhase = elapsed * 0.55 + Math.PI / 3;
     if (spell._cycleMarkers?.[0]) {
@@ -901,6 +1104,12 @@ const hodge = {
       return String.raw`OPEN • ${2 * (spell.params.degree ?? 2)} sample markers illustrate cohomology data; the conjecture concerns rational \((p,p)\)-classes.`;
     }
     const cycle = spell.params.cycle ?? 'a';
+    if (cycle === 'mix') {
+      const p = spell.params.windA ?? 2;
+      const q = spell.params.windB ?? 3;
+      if (p + q === 0) return String.raw`OPEN • With \(p=q=0\) the curve shrinks to nothing: the zero class. Add turns to build a class \(pA+qB\).`;
+      return String.raw`OPEN • The curve is the class \(${p}A+${q}B\): it winds \(${p}\) times around the ring and \(${q}\) times around the tube, so it crosses a fixed tube-circle \(${p}\) times and a fixed ring-circle \(${q}\) times.`;
+    }
     return String.raw`OPEN • ${cycle === 'both' ? 'Two' : 'One'} illustrative cycle${cycle === 'both' ? 's' : ''} shown. The conjecture concerns rational \((p,p)\)-classes in general projective varieties.`;
   }
 };
@@ -920,21 +1129,57 @@ const poincare = {
   views: poincareViews,
   controls: [
     viewControl(poincareViews, 'loop'),
+    addChoice('surface', 'Surface the loop lives on', 'sphere', [
+      { value: 'sphere', label: 'Sphere' }, { value: 'torus', label: 'Donut' }
+    ], { showWhen: (p) => p.view === 'loop' }),
+    {
+      id: 'tighten', type: 'action', label: 'Pull the string',
+      buttonLabel: (spell) => (spell.params.contraction ?? 0) > 0.5 ? 'Let the loop go loose again' : 'Pull the loop tight on its own',
+      showWhen: (p) => p.view === 'loop'
+    },
     addSlider('contraction', 'Contract the loop', 0, 1, 0.01, 0.15, (v) => `${Math.round(v * 100)}%`, { showWhen: (p) => p.view === 'loop' }),
     addSlider('ricciFlow', 'Illustrative Ricci flow', 0, 1, 0.01, 0, (v) => `${Math.round(v * 100)}%`, { showWhen: (p) => p.view === 'sphere' }),
     addSlider('spin', 'Spherical model spin', 0, 1.5, 0.05, 0.25, (v) => `${v.toFixed(2)}×`)
   ],
+  action(spell, id) {
+    if (id !== 'tighten') return;
+    spell.params.contraction = (spell.params.contraction ?? 0) > 0.5 ? 0 : 1;
+  },
+  paramChange(spell, id) {
+    if (id === 'surface' && shouldAnimate()) spell._surfacePop = 0.78;
+  },
   build(spell) {
     const loop = new THREE.Group();
     const sphereGeometry = new THREE.SphereGeometry(0.96, 28, 20);
-    loop.add(new THREE.Mesh(
+    const sphereGroup = new THREE.Group();
+    sphereGroup.add(new THREE.Mesh(
       sphereGeometry,
       new THREE.MeshBasicMaterial({ color: '#4c1d95', transparent: true, opacity: 0.12, side: THREE.DoubleSide, depthWrite: false })
     ));
-    loop.add(new THREE.Mesh(
+    sphereGroup.add(new THREE.Mesh(
       sphereGeometry.clone(),
       new THREE.MeshBasicMaterial({ color: '#c4b5fd', wireframe: true, transparent: true, opacity: 0.38, depthWrite: false })
     ));
+    loop.add(sphereGroup);
+    // A donut for contrast: its loops cannot all shrink to a point because of the hole.
+    const torusGroup = new THREE.Group();
+    const donutGeometry = new THREE.TorusGeometry(0.7, 0.3, 20, 64);
+    donutGeometry.rotateX(-Math.PI / 2);
+    torusGroup.add(new THREE.Mesh(
+      donutGeometry,
+      new THREE.MeshBasicMaterial({ color: '#4c1d95', transparent: true, opacity: 0.14, side: THREE.DoubleSide, depthWrite: false })
+    ));
+    torusGroup.add(new THREE.Mesh(
+      donutGeometry.clone(),
+      new THREE.MeshBasicMaterial({ color: '#fda4af', wireframe: true, transparent: true, opacity: 0.34, depthWrite: false })
+    ));
+    torusGroup.visible = false;
+    loop.add(torusGroup);
+    spell._sphereGroup = sphereGroup;
+    spell._torusGroup = torusGroup;
+    spell._contractVis = spell.params.contraction ?? 0.15;
+    spell._surfacePop = 1;
+    spell._loopStuck = false;
     const loopGeometry = new THREE.BufferGeometry();
     loopGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(128 * 3), 3));
     const loopCurve = new THREE.LineLoop(
@@ -973,12 +1218,34 @@ const poincare = {
     spell._ricciBands = ricciBands;
     return { loop, sphere };
   },
-  update(spell, elapsed) {
+  update(spell, elapsed, delta = 0) {
     const attribute = spell._contractingLoop?.geometry.attributes.position;
+    const onTorus = spell.params.surface === 'torus';
+    if (spell._sphereGroup) {
+      // Quick pop when the surface is swapped, so the change is noticed.
+      const follow = shouldAnimate() ? 1 - Math.exp(-delta * 9) : 1;
+      spell._surfacePop += (1 - spell._surfacePop) * follow;
+      spell._sphereGroup.visible = !onTorus;
+      spell._torusGroup.visible = onTorus;
+      (onTorus ? spell._torusGroup : spell._sphereGroup).scale.setScalar(spell._surfacePop);
+    }
     if (attribute) {
-      const contraction = spell.params.contraction ?? 0.15;
-      const radius = 0.82 * (1 - contraction * 0.96);
-      const y = Math.sqrt(Math.max(0, 0.96 * 0.96 - radius * radius));
+      const target = spell.params.contraction ?? 0.15;
+      const glide = shouldAnimate() ? 1 - Math.exp(-delta * 4) : 1;
+      spell._contractVis += (target - spell._contractVis) * glide;
+      const contraction = spell._contractVis;
+      let radius;
+      let y;
+      let ringRadius = 0;
+      if (onTorus) {
+        // Slide from the outer equator over the top and down to the inner equator, then it is stuck.
+        ringRadius = 1.0 - 0.6 * contraction;
+        radius = ringRadius;
+        y = Math.sqrt(Math.max(0, 0.3 * 0.3 - (ringRadius - 0.7) ** 2));
+      } else {
+        radius = 0.82 * (1 - contraction * 0.96);
+        y = Math.sqrt(Math.max(0, 0.96 * 0.96 - radius * radius));
+      }
       for (let i = 0; i < attribute.count; i++) {
         const t = i / attribute.count * Math.PI * 2;
         attribute.array[i * 3] = radius * Math.cos(t);
@@ -986,15 +1253,25 @@ const poincare = {
         attribute.array[i * 3 + 2] = radius * Math.sin(t);
       }
       attribute.needsUpdate = true;
+      const stuck = onTorus && contraction > 0.93;
+      if (stuck !== spell._loopStuck) {
+        spell._loopStuck = stuck;
+        spell._contractingLoop.material.color.set(stuck ? '#fb7185' : '#fde68a');
+      }
+      if (!onTorus && spell._loopStuck) {
+        spell._loopStuck = false;
+        spell._contractingLoop.material.color.set('#fde68a');
+      }
       const pulseAngle = elapsed * 0.9;
       const pulse = spell._loopPulse;
       if (pulse) {
         pulse.position.set(radius * Math.cos(pulseAngle), y, radius * Math.sin(pulseAngle));
-        pulse.scale.setScalar(1 + 0.32 * Math.sin(elapsed * 3));
+        pulse.scale.setScalar(1 + 0.32 * Math.sin(elapsed * 3) + (stuck ? 0.5 * Math.sin(elapsed * 11) ** 2 : 0));
       }
     }
     const spin = spell.params.spin ?? 0.25;
     spell.layers.loop.rotation.y = elapsed * spin * 0.15;
+    spell.layers.loop.rotation.x += ((onTorus ? 0.5 : 0) - spell.layers.loop.rotation.x) * (shouldAnimate() ? 1 - Math.exp(-delta * 6) : 1);
     const ricciFlow = spell.params.ricciFlow ?? 0;
     const sphereBreath = 1 + 0.012 * Math.sin(elapsed * 1.6);
     spell.layers.sphere.scale.setScalar((1 - ricciFlow * 0.62) * sphereBreath);
@@ -1007,7 +1284,12 @@ const poincare = {
     if (spell.params.view === 'sphere') {
       return String.raw`SOLVED • Perelman proved the conjecture using Ricci flow. The \(S^3\) model is a 3D analogy; its illustrative contraction is not a Ricci-flow simulation.`;
     }
-    return String.raw`SOLVED • Perelman proved the conjecture in 2002–2003. Loop contraction is a visual analogy; \(S^3\) itself is four-dimensional.`;
+    if (spell.params.surface === 'torus') {
+      return (spell.params.contraction ?? 0) > 0.93
+        ? String.raw`STUCK • On a donut the loop jams around the hole and can never shrink to a point. Spheres have no such hole, which is why the conjecture is about simply connected spaces.`
+        : String.raw`DONUT • Pull the loop tight: it slides over the top toward the hole. Watch what happens at the end.`;
+    }
+    return String.raw`SOLVED • Perelman proved the conjecture in 2002–2003. On a sphere every loop shrinks to a point; \(S^3\) itself is four-dimensional.`;
   }
 };
 
@@ -1059,7 +1341,13 @@ function createOpenProblemSpell(definition) {
       this._updateReadout();
     },
 
+    onAction(id) {
+      definition.action?.(this, id);
+      this._updateReadout();
+    },
+
     onParamChange(id) {
+      definition.paramChange?.(this, id);
       if (id === 'view' && this.root) this._transitionView(this.params.view);
       if (id === 'zeros' && this._phasePortrait) this._phasePortrait.drawTime = 0;
       const updateElapsed = definition.id === 'navier-stokes'
