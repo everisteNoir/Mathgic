@@ -11,15 +11,21 @@ const eachMaterial = (root, callback) => {
     materials.filter(Boolean).forEach(callback);
   });
 };
-const rememberOpacity = (root) => eachMaterial(root, (material) => {
+const rememberOpacity = (root) => (root.traverse((o) => { o.userData.opacityCache = null; }), eachMaterial(root, (material) => {
   material.userData.baseOpacity = material.opacity ?? 1;
   material.userData.baseTransparent = material.transparent;
   material.userData.baseDepthWrite = material.depthWrite;
   material.userData.sceneOpacity = 1;
   material.userData.pageOpacity = 1;
   material.userData.morphOpacity = 1;
-});
-const setOpacity = (root, opacity, scope = 'pageOpacity') => eachMaterial(root, (material) => {
+}));
+const opacityUnchanged = (root, scope, value) => {
+  const cache = root.userData.opacityCache ?? (root.userData.opacityCache = {});
+  if (cache[scope] === value) return true;
+  cache[scope] = value;
+  return false;
+};
+const setOpacity = (root, opacity, scope = 'pageOpacity') => opacityUnchanged(root, scope, opacity) || eachMaterial(root, (material) => {
   material.userData[scope] = opacity;
   let effective = material.userData.baseOpacity;
   for (const key of OPACITY_SCOPES) effective *= material.userData[key] ?? 1;

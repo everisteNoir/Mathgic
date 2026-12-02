@@ -114,12 +114,15 @@ const eachMaterial = (root, fn) => {
   });
 };
 const rememberOpacity = (root) => {
+  root.traverse((o) => { o.userData.lastFade = undefined; });
   eachMaterial(root, (m) => {
     if (m.userData.baseOpacity === undefined) m.userData.baseOpacity = m.opacity ?? 1;
     m.transparent = true;
   });
 };
 const setOpacity = (root, fade) => {
+  if (root.userData.lastFade === fade) return;
+  root.userData.lastFade = fade;
   eachMaterial(root, (m) => { m.opacity = (m.userData.baseOpacity ?? 1) * fade; });
 };
 

@@ -56,6 +56,8 @@ function disposeTree(root) {
 }
 
 function setOpacity(root, opacity) {
+  if (root.userData.lastOpacity === opacity) return;
+  root.userData.lastOpacity = opacity;
   root.traverse((obj) => {
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
     mats.filter(Boolean).forEach((m) => {
@@ -65,6 +67,7 @@ function setOpacity(root, opacity) {
 }
 
 function rememberOpacity(root) {
+  root.traverse((o) => { o.userData.lastOpacity = undefined; });
   root.traverse((obj) => {
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
     mats.filter(Boolean).forEach((m) => {

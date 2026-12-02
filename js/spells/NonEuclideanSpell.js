@@ -198,15 +198,12 @@ export const NonEuclideanSpell = {
     const speed = this.params.waveSpeed ?? 1.0;
 
     // Color shift: Cyan-Violet for Hyperbolic, Emerald-Gold for Spherical
-    if (K < -0.05) {
-      this.wireMesh.material.color.set('#38bdf8');
-      this.manifoldMesh.material.color.set('#7e22ce');
-    } else if (K > 0.05) {
-      this.wireMesh.material.color.set('#34d399');
-      this.manifoldMesh.material.color.set('#0284c7');
-    } else {
-      this.wireMesh.material.color.set('#94a3b8');
-      this.manifoldMesh.material.color.set('#334155');
+    const regime = K < -0.05 ? 'h' : K > 0.05 ? 's' : 'e';
+    if (regime !== this._colorRegime) {
+      this._colorRegime = regime;
+      const [wire, fill] = regime === 'h' ? ['#38bdf8', '#7e22ce'] : regime === 's' ? ['#34d399', '#0284c7'] : ['#94a3b8', '#334155'];
+      this.wireMesh.material.color.set(wire);
+      this.manifoldMesh.material.color.set(fill);
     }
 
     const pos = this.manifoldMesh.geometry.attributes.position;
@@ -302,6 +299,7 @@ export const NonEuclideanSpell = {
       this._triangleCorners = null;
       this.wavefronts = null;
       this._introT = 1;
+      this._colorRegime = null;
     }
   }
 };

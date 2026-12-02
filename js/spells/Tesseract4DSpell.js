@@ -99,37 +99,37 @@ export const Tesseract4DSpell = {
     const cosB = Math.cos(this.angleW * 0.6);
     const sinB = Math.sin(this.angleW * 0.6);
 
-    const projected3D = this.vertices4D.map(([x, y, z, w]) => {
+    // Reused buffer: no per-frame array allocation.
+    const verts = this.vertices4D;
+    if (!this._proj || this._proj.length !== verts.length * 3) this._proj = new Float32Array(verts.length * 3);
+    const proj = this._proj;
+    for (let k = 0; k < verts.length; k++) {
+      const v = verts[k];
+      const x = v[0], y = v[1], z = v[2], w = v[3];
       const x1 = x * cosA - w * sinA;
       const w1 = x * sinA + w * cosA;
-
       const z2 = z * cosB - w1 * sinB;
       const w2 = z * sinB + w1 * cosB;
-
       const factor = 1.45 / (d4 - w2);
-      return [x1 * factor, y * factor, z2 * factor];
-    });
+      proj[k * 3] = x1 * factor;
+      proj[k * 3 + 1] = y * factor;
+      proj[k * 3 + 2] = z2 * factor;
+    }
 
     const lineAttr = this.lineSegments.geometry.attributes.position;
-    this.edges4D.forEach(([i, j], idx) => {
-      const p1 = projected3D[i];
-      const p2 = projected3D[j];
-      const offset = idx * 6;
-      lineAttr.array[offset] = p1[0];
-      lineAttr.array[offset + 1] = p1[1];
-      lineAttr.array[offset + 2] = p1[2];
-      lineAttr.array[offset + 3] = p2[0];
-      lineAttr.array[offset + 4] = p2[1];
-      lineAttr.array[offset + 5] = p2[2];
-    });
+    const lineArr = lineAttr.array;
+    const edges = this.edges4D;
+    for (let idx = 0; idx < edges.length; idx++) {
+      const a = edges[idx][0] * 3;
+      const b = edges[idx][1] * 3;
+      const o = idx * 6;
+      lineArr[o] = proj[a]; lineArr[o + 1] = proj[a + 1]; lineArr[o + 2] = proj[a + 2];
+      lineArr[o + 3] = proj[b]; lineArr[o + 4] = proj[b + 1]; lineArr[o + 5] = proj[b + 2];
+    }
     lineAttr.needsUpdate = true;
 
     const ptAttr = this.vertexPoints.geometry.attributes.position;
-    projected3D.forEach((p, idx) => {
-      ptAttr.array[idx * 3] = p[0];
-      ptAttr.array[idx * 3 + 1] = p[1];
-      ptAttr.array[idx * 3 + 2] = p[2];
-    });
+    ptAttr.array.set(proj.subarray(0, ptAttr.array.length));
     ptAttr.needsUpdate = true;
   },
 

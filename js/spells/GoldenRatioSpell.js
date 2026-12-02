@@ -14,14 +14,21 @@ const eachMaterial = (root, callback) => {
     materials.filter(Boolean).forEach(callback);
   });
 };
-const rememberOpacity = (root) => eachMaterial(root, (material) => {
+const rememberOpacity = (root) => (root.traverse((o) => { o.userData.opacityCache = null; }), eachMaterial(root, (material) => {
   if (material.userData.baseOpacity === undefined) material.userData.baseOpacity = material.opacity ?? 1;
   if (material.userData.baseTransparent === undefined) material.userData.baseTransparent = material.transparent;
   if (material.userData.baseDepthWrite === undefined) material.userData.baseDepthWrite = material.depthWrite;
   material.userData.layerOpacity = 1;
   material.userData.sceneOpacity = 1;
-});
-const setOpacity = (root, opacity, scope = 'layerOpacity') => eachMaterial(root, (material) => {
+}));
+// Skip the scene-graph walk when a root's opacity for this scope has not changed since last frame.
+const opacityUnchanged = (root, scope, value) => {
+  const cache = root.userData.opacityCache ?? (root.userData.opacityCache = {});
+  if (cache[scope] === value) return true;
+  cache[scope] = value;
+  return false;
+};
+const setOpacity = (root, opacity, scope = 'layerOpacity') => opacityUnchanged(root, scope, opacity) || eachMaterial(root, (material) => {
   material.userData[scope] = opacity;
   const effectiveOpacity = (material.userData.baseOpacity ?? 1)
     * material.userData.layerOpacity * material.userData.sceneOpacity;
