@@ -1,4 +1,21 @@
-# Mathgic 3D — Build 24: Living Chapter Index & Unique Frontier Effects
+# Mathgic 3D — Build 25: Motion Polish & Smoother Chapters
+
+## Build 25 highlights
+
+### Smoother interface motion
+- Table-of-contents entries rise in one after another, with a gold underline sweep and a livelier arrow on hover.
+- Page-pane swaps use a softer exit and a longer, eased entrance.
+- Buttons, choice buttons and slider thumbs give springier press feedback (Firefox slider thumbs included).
+- Three `transition: all` rules now list only the properties they animate. All new motion respects the OS reduced-motion preference and FX Off.
+
+### Frame-rate-independent 3D
+- Camera zoom and distance, the turn toward a target view, the levelling of a solid while its net unfolds, and the spin inertia of the solid are now driven by elapsed time. They feel the same at 60 Hz and 144 Hz.
+
+### Lighter chapter updates
+- Golden Ratio, Projection, Infinity and the Millennium chapters skip the scene-graph walk that sets opacity whenever the value has not changed.
+- The Tesseract chapter reuses one projection buffer instead of allocating arrays every frame.
+- Non-Euclidean Geometry recolors its surface only when the curvature regime changes.
+
 
 ## Build 24 highlights
 
