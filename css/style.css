@@ -105,7 +105,7 @@ html, body {
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
-  transition: all 0.35s var(--ease-magic);
+  transition: border-color 0.35s var(--ease-soft), box-shadow 0.35s var(--ease-soft), color 0.3s var(--ease-soft), transform 0.35s var(--ease-magic);
 }
 
 .fx-pill:hover {
@@ -1141,7 +1141,7 @@ body.fx-off .floating-panel {
   border: 1px solid rgba(255, 255, 255, 0.08);
   color: var(--ink-soft);
   backdrop-filter: blur(8px);
-  transition: all 0.35s var(--ease-magic);
+  transition: color 0.35s var(--ease-soft), background 0.35s var(--ease-soft), border-color 0.35s var(--ease-soft), transform 0.35s var(--ease-magic);
 }
 
 .chapter-tab:hover .tab-orb {
@@ -1303,7 +1303,7 @@ body.fx-off .floating-panel {
   letter-spacing: 0.08em;
   text-transform: uppercase;
   cursor: pointer;
-  transition: all 0.28s var(--ease-magic);
+  transition: color 0.28s var(--ease-soft), background 0.28s var(--ease-soft), border-color 0.28s var(--ease-soft), box-shadow 0.28s var(--ease-soft), transform 0.28s var(--ease-magic);
 }
 
 .book-close .close-glyph {
@@ -4813,3 +4813,61 @@ body.focus-mode .floating-mathgic-title {
   visibility: hidden !important;
   pointer-events: none !important;
 }
+
+/* BUILD 25 — motion polish: staggered reveals, tactile feedback, compositor-friendly transitions */
+:root {
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Table-of-contents entries rise in one after another */
+.contents-page .toc-entry,
+.chapter-index .toc-entry {
+  animation: tocEntryRise 0.55s var(--ease-out-expo) both;
+  animation-delay: calc(var(--toc-i, 0) * 45ms + 120ms);
+}
+.chapter-index .toc-entry:nth-child(1) { --toc-i: 0; }
+.chapter-index .toc-entry:nth-child(2) { --toc-i: 1; }
+.chapter-index .toc-entry:nth-child(3) { --toc-i: 2; }
+.chapter-index .toc-entry:nth-child(4) { --toc-i: 3; }
+.chapter-index .toc-entry:nth-child(5) { --toc-i: 4; }
+.chapter-index .toc-entry:nth-child(6) { --toc-i: 5; }
+.chapter-index .toc-entry:nth-child(7) { --toc-i: 6; }
+.chapter-index .toc-entry:nth-child(8) { --toc-i: 7; }
+.chapter-index .toc-entry:nth-child(9) { --toc-i: 8; }
+.chapter-index .toc-entry:nth-child(10) { --toc-i: 9; }
+.chapter-index .toc-entry:nth-child(n+11) { --toc-i: 10; }
+@keyframes tocEntryRise {
+  from { opacity: 0; transform: translate3d(-10px, 8px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 14px); }
+}
+
+/* Gold underline sweep on TOC hover */
+.toc-entry { background-image: linear-gradient(90deg, color-mix(in srgb, var(--grimoire-accent) 70%, transparent), transparent); background-repeat: no-repeat; background-size: 0% 1px; background-position: 0 100%; transition: color .24s ease, transform .35s var(--ease-out-expo), border-color .24s ease, background-size .5s var(--ease-out-expo); }
+.toc-entry:hover, .toc-entry:focus-visible { background-size: 100% 1px; }
+.toc-entry:hover .toc-arrow, .toc-entry:focus-visible .toc-arrow { transform: translate(4px, -3px); }
+
+/* Smoother, springier page-pane swap */
+.page-inner.content-leaving { transition: opacity .16s var(--ease-soft), transform .2s var(--ease-soft), filter .16s var(--ease-soft); }
+.page-inner.content-enter { animation-duration: .62s; animation-timing-function: var(--ease-out-expo); }
+
+/* Tactile controls */
+.action-btn, .choice-btn { transition-timing-function: var(--ease-magic); }
+.action-btn:active, .choice-btn:active { transition-duration: .09s; }
+.action-btn:hover { transform: translateY(-2px); }
+input[type="range"]::-webkit-slider-thumb { transition: transform .35s var(--ease-spring), box-shadow .3s ease; }
+input[type="range"]::-moz-range-thumb { transition: transform .35s var(--ease-spring), box-shadow .3s ease; }
+input[type="range"]::-moz-range-thumb:hover { transform: rotate(45deg) scale(1.22); }
+input[type="range"]:active::-moz-range-thumb { transform: rotate(45deg) scale(1.36); box-shadow: 0 0 18px rgba(253, 230, 138, 1); }
+.control-val.bump { animation-duration: .5s; animation-timing-function: var(--ease-spring); }
+
+/* Hint the compositor only for actively animated surfaces */
+.chapter-rail .chapter-tab, .toc-entry { backface-visibility: hidden; }
+
+@media (prefers-reduced-motion: reduce) {
+  .toc-entry, .action-btn, .choice-btn, .control-val.bump {
+    animation: none !important;
+    transition-duration: .01ms !important;
+  }
+}
+body.fx-off .toc-entry { animation: none !important; }
