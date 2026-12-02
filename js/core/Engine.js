@@ -1482,15 +1482,17 @@ export class Engine {
         const meta = this.activeSolid.meta;
 
         if (this.targetCameraQuat) {
-          this.worldPivot.quaternion.slerp(this.targetCameraQuat, 0.08);
+          this.worldPivot.quaternion.slerp(this.targetCameraQuat, 1 - Math.exp(-delta * 5.0));
           if (this.worldPivot.quaternion.angleTo(this.targetCameraQuat) < 0.01) {
             this.targetCameraQuat = null;
           }
         } else if (!this.isDragging) {
-          this._applyWorldRotation(this.angularVelocity.x, this.angularVelocity.y);
+          // Normalise to a 60 Hz step so spin speed and inertia match on any display refresh rate.
+          const frameScale = delta * 60;
+          this._applyWorldRotation(this.angularVelocity.x * frameScale, this.angularVelocity.y * frameScale);
 
           const idleDir = this.angularVelocity.x < 0 ? -1 : 1;
-          this.angularVelocity.multiplyScalar(meta.damping);
+          this.angularVelocity.multiplyScalar(Math.pow(meta.damping, frameScale));
           if (Math.abs(this.angularVelocity.x) < 0.0025) {
             this.angularVelocity.x = 0.0025 * idleDir;
           }
@@ -1502,7 +1504,7 @@ export class Engine {
         if (unfoldNow > 0.01 && !this.isDragging && !this.targetCameraQuat) {
           const q = this.worldPivot.quaternion;
           this._levelQuat.set(0, q.y, 0, q.w).normalize();
-          this.worldPivot.quaternion.slerp(this._levelQuat, 0.04 + 0.1 * unfoldNow);
+          this.worldPivot.quaternion.slerp(this._levelQuat, 1 - Math.exp(-delta * (2.4 + 6.4 * unfoldNow)));
         }
         this.activeSolid.rootGroup.position.y =
           Math.sin(elapsed * meta.floatSpeed) * meta.floatAmp * (1 - unfoldNow);
@@ -1599,10 +1601,10 @@ export class Engine {
       const unfoldTarget = this.isSolidEffectivelyVisible()
         ? THREE.MathUtils.smoothstep(this.uniforms.uUnfold.value, 0.05, 1.0)
         : 0;
-      this._viewK += (unfoldTarget - this._viewK) * Math.min(1, delta * 4);
+      this._viewK += (unfoldTarget - this._viewK) * (1 - Math.exp(-delta * 4));
       const unfoldView = this._viewK;
-      this.cameraDistance = THREE.MathUtils.lerp(this.cameraDistance, this.targetCameraDistance, 0.1);
-      this._zoom += (this._zoomTarget - this._zoom) * Math.min(1, delta * 5);
+      this.cameraDistance = THREE.MathUtils.lerp(this.cameraDistance, this.targetCameraDistance, 1 - Math.exp(-delta * 6.5));
+      this._zoom += (this._zoomTarget - this._zoom) * (1 - Math.exp(-delta * 5));
       this._cameraPositionTarget.set(
         0,
         THREE.MathUtils.lerp(0.25, 2.3, unfoldView),
